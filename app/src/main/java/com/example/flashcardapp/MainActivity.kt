@@ -502,6 +502,7 @@ fun MainLayout(
         coroutineScope.launch(Dispatchers.IO) {
             try {
                 repo.loadDefaultAliasesIfNeeded()
+                repo.backfillRepeatCountsIfNeeded()
                 val normalizedCards = repo.normalizeExistingCardsAndTags()
                 if (normalizedCards > 0) {
                     Log.d("MainActivity", "Successfully normalized $normalizedCards existing cards across decks.")
@@ -1412,11 +1413,14 @@ fun MainLayout(
                         val now = System.currentTimeMillis()
                         val fsrsStates = repo.getAllCardStates().associateBy { it.cardId }
 
-                        // 1. Due cards according to FSRS algorithm (dueDate <= now & state > 0)
+                        // 1. Due cards according to FSRS algorithm (dueDate <= now & state > 0), breaking ties by repeatCount DESC
                         val dueCards = targetCards.filter { card ->
                             val s = fsrsStates[card.id]
                             s != null && s.state > 0 && s.dueDate <= now
-                        }.sortedBy { fsrsStates[it.id]?.dueDate ?: 0L }
+                        }.sortedWith(
+                            compareBy<CardEntity> { fsrsStates[it.id]?.dueDate ?: 0L }
+                                .thenByDescending { it.repeatCount }
+                        )
 
                         val selected = mutableListOf<CardEntity>()
                         selected.addAll(dueCards.take(maxForRevision))
@@ -1433,32 +1437,36 @@ fun MainLayout(
                             selected.addAll(weakCards)
                         }
 
-                        // 3. If still fewer cards, backfill with least reviewed / new cards
+                        // 3. If still fewer cards, backfill with least reviewed / new cards prioritized by repeatCount DESC
                         if (selected.size < maxForRevision) {
                             val selectedIds = selected.map { it.id }.toSet()
                             val remainingPool = targetCards.filter { !selectedIds.contains(it.id) }
-                            val additional = remainingPool.sortedBy { card ->
-                                fsrsStates[card.id]?.reviewCount ?: 0
-                            }.take(maxForRevision - selected.size)
+                            val additional = remainingPool.sortedWith(
+                                compareBy<CardEntity> { fsrsStates[it.id]?.reviewCount ?: 0 }
+                                    .thenByDescending { it.repeatCount }
+                            ).take(maxForRevision - selected.size)
                             selected.addAll(additional)
                         }
 
                         targetCards = if (shuffleQuestions) selected.shuffled() else selected
                     } else {
-                        // Prioritize unattempted / least-attempted questions
+                        // Prioritize unattempted / least-attempted questions, breaking ties by repeatCount DESC
                         val shuffledPool = targetCards.shuffled()
                         
                         // Group card attempts to get attempt count per card
                         val attemptsCountMap = repo.getAllCardAttempts().groupBy { it.cardId }.mapValues { it.value.size }
                         
-                        // Sort pool stably by attempt count (least attempted first)
-                        val prioritizedPool = shuffledPool.sortedBy { attemptsCountMap[it.id] ?: 0 }
+                        // Sort pool stably by attempt count ASC, then repeatCount DESC
+                        val prioritizedPool = shuffledPool.sortedWith(
+                            compareBy<CardEntity> { attemptsCountMap[it.id] ?: 0 }
+                                .thenByDescending { it.repeatCount }
+                        )
                         
                         // Take the requested count limit
                         val selectedCards = if (questionLimit > 0) prioritizedPool.take(questionLimit) else prioritizedPool
                         
-                        // Shuffle the selected questions again so they appear in a random order in the session
-                        targetCards = selectedCards.shuffled()
+                        // Maintain repeat-count priority when not shuffling, or shuffle if requested
+                        targetCards = if (shuffleQuestions) selectedCards.shuffled() else selectedCards
                     }
 
                     // Generate MCQs ONLY for the selected cards
@@ -1701,7 +1709,8 @@ fun MainLayout(
                                         repo.fsrsScheduler.processAnswer(
                                             cardId = record.question.sourceCardId,
                                             isCorrect = record.isCorrect,
-                                            timeTakenMs = record.timeTakenMs
+                                            timeTakenMs = record.timeTakenMs,
+                                            repeatCount = record.question.repeatCount
                                         )
                                     }
                                     attempts.add(

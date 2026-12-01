@@ -769,11 +769,32 @@ fun QuizScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Question ${sessionState.currentQuestionIndex + 1}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colorScheme.primary
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Question ${sessionState.currentQuestionIndex + 1}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colorScheme.primary
+                                    )
+                                    if (currentQuestion.repeatCount >= 2) {
+                                        val examTokens = com.example.flashcardapp.ui.theme.LocalExamThemeTokens.current
+                                        val repeatColor = Color(examTokens.colorMarkedForReview)
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = repeatColor.copy(alpha = 0.14f),
+                                            border = BorderStroke(1.dp, repeatColor.copy(alpha = 0.6f))
+                                        ) {
+                                            Text(
+                                                text = "Repeated ${currentQuestion.repeatCount}x",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = repeatColor,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

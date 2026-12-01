@@ -1,5 +1,6 @@
 package com.example.flashcardapp.data.entities
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -44,5 +45,7 @@ data class CardEntity(
     val frontImage: String? = null,
     val backImage: String? = null,
     val explanationImage: String? = null,
-    val optionImagesJson: String? = null
+    val optionImagesJson: String? = null,
+    @ColumnInfo(name = "repeat_count", defaultValue = "1")
+    val repeatCount: Int = 1
 )

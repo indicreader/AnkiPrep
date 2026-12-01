@@ -577,6 +577,12 @@ object CsvImporter {
             cardId = kotlin.math.abs(java.util.UUID.randomUUID().mostSignificantBits)
         }
 
+        val repeatCount = com.example.flashcardapp.data.core.RepeatCountParser.extractFromCardFields(
+            front = front,
+            back = back,
+            tags = tagsJson
+        )
+
         val card = CardEntity(
             id = cardId,
             noteId = cardId,
@@ -586,7 +592,8 @@ object CsvImporter {
             back = back,
             tags = tagsJson,
             deckHierarchy = deckName,
-            lastSyncTimestamp = timestamp
+            lastSyncTimestamp = timestamp,
+            repeatCount = repeatCount
         )
         return Pair(card, isUpdate)
     }

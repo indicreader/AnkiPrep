@@ -1,5 +1,14 @@
 # Task Tracking
 
+## Phase 58: PYQ Repeat-Frequency Weighting in Spaced Repetition & Study Queue
+- [x] Task 165: Phase A — CardEntity `repeat_count` Schema, `MIGRATION_17_18`, and `RepeatCountParser` (`CardEntity.kt`, `AppDatabase.kt`, `RepeatCountParser.kt`) [Complexity: Medium] (done = ./gradlew compileDebugKotlin exits 0)
+- [x] Task 166: Phase B — CSV & APKG Repeat-Count Extraction & `CardDao` Paginated Queries (`CsvImporter.kt`, `ApkgImporter.kt`, `CardDao.kt`) [Complexity: Medium] (done = ./gradlew compileDebugKotlin exits 0)
+- [x] Task 167: Phase C — Startup Paginated Backfill, FSRS Interval Tightening & Queue Ordering (`AnkiDataRepository.kt`, `FsrsScheduler.kt`, `MainActivity.kt`) [Complexity: High] (done = ./gradlew compileDebugKotlin exits 0)
+- [x] Task 168: Phase D — `Mcq` / `McqEngine` Propagation & `Repeated Nx` Pill Badge (`Mcq.kt`, `McqEngine.kt`, `QuizScreen.kt`) [Complexity: Medium] (done = ./gradlew compileDebugKotlin exits 0)
+- [x] Task 169: Phase E — Scheduler Wiring, Documentation & Verification (`MainActivity.kt`, `.antigravity/ROADMAP.md`, `README.md`) [Complexity: Low] (done = ./gradlew compileDebugKotlin exits 0)
+
+---
+
 ## Phase 57: Multi-Fix & Feature Batch — Updater Install, Theme Studio Crash, Release Notes Crash & Global Deck/Question Counter
 - [x] Task 163: Phase A — Updater FileProvider Paths, ClipData Intent & Permission Return Loop + ReleaseNotesScreen Nested Scroll Fix (`file_paths.xml`, `AppUpdateManager.kt`, `AboutSettings.kt`) [Complexity: Medium] (done = ./gradlew compileDebugKotlin exits 0)
 - [x] Task 164: Phase B — ThemeStudioScreen Nested LazyColumn Crash Fix & Global Deck/Question Counter (`ThemeStudioScreen.kt`, `ReviewTab.kt`) [Complexity: Medium] (done = ./gradlew compileDebugKotlin exits 0)

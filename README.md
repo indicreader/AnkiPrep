@@ -95,8 +95,9 @@ To achieve the highest knowledge retention and peak exam readiness, AnkiPrep is 
 - **Dedicated Drag Handle:** Reorder decks and sibling topics smoothly using dedicated drag handles without accidental touch conflicts.
 - **Cyclic Hierarchy Protection:** Built-in validation prevents accidental cyclic dependencies (a parent deck cannot be dropped into its own child deck).
 
-### 4. Spaced Repetition (FSRS & Leitner Scheduling)
+### 4. Spaced Repetition (FSRS, PYQ Repeat-Frequency Weighting & Leitner Scheduling)
 - **FSRS (Free Spaced Repetition Scheduler):** State-of-the-art memory decay model predicting memory stability and retrievability.
+- **PYQ Repeat-Frequency Weighting (FEAT-19):** Automatically detects `(repeated N times)` / `[PYQ: Nx]` patterns during CSV/APKG import and background backfill, surfaces high-yield PYQs earlier in study queues, tightens FSRS review intervals (`0.85x` for `3–5x`, `0.75x` for `6+x`), and displays a subtle `Repeated Nx` pill badge on the card header.
 - **5-Box Leitner System:** Visual progression of mastery across traditional interval boxes.
 - **Persistent Progress Tracking:** Review states and mastery ratings remain independent from source card data. Resetting progress never alters the original cards.
 

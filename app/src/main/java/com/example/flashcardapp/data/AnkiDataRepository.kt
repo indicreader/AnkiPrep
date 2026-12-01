@@ -542,6 +542,59 @@ class AnkiDataRepository(
         cardDao.getCardCountForDeck(deckId)
     }
 
+    /**
+     * One-time paginated backfill scanning existing cards in LIMIT 200 batches
+     * (CursorWindow-safe) to populate repeat_count from explanations/tags.
+     */
+    suspend fun backfillRepeatCountsIfNeeded(): Int = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences("ankiprep_settings", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("PREF_REPEAT_COUNT_BACKFILLED", false)) {
+            return@withContext 0
+        }
+
+        var updatedCount = 0
+        val batchSize = 200
+        var offset = 0
+
+        try {
+            while (true) {
+                val batch = cardDao.getCardsBatch(limit = batchSize, offset = offset)
+                if (batch.isEmpty()) break
+
+                val toUpdate = mutableListOf<Pair<Long, Int>>()
+                for (card in batch) {
+                    val parsed = com.example.flashcardapp.data.core.RepeatCountParser.extractFromCardFields(
+                        front = card.front,
+                        back = card.back,
+                        tags = card.tags
+                    )
+                    if (parsed > 1 && parsed != card.repeatCount) {
+                        toUpdate.add(card.id to parsed)
+                    }
+                }
+
+                if (toUpdate.isNotEmpty()) {
+                    AppDatabase.getInstance(context).withTransaction {
+                        toUpdate.forEach { (id, count) ->
+                            cardDao.updateRepeatCount(id, count)
+                        }
+                    }
+                    updatedCount += toUpdate.size
+                }
+
+                if (batch.size < batchSize) break
+                offset += batchSize
+            }
+            prefs.edit().putBoolean("PREF_REPEAT_COUNT_BACKFILLED", true).apply()
+            if (updatedCount > 0) {
+                Log.i(TAG, "Backfilled repeat_count for $updatedCount existing cards.")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error during repeat_count backfill: ${e.message}", e)
+        }
+        updatedCount
+    }
+
     /** Parse tags string (JSON array, comma-delimited) back to clean List<String> with <= 5 words per tag, filtering out questions. */
     fun parseTags(tagsJson: String?): List<String> {
         return com.example.flashcardapp.data.core.TagQuestionUtils.parseAndFilterTags(tagsJson).first

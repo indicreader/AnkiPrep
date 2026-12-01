@@ -46,7 +46,9 @@ data class Mcq(
     /** Optional secondary translation options corresponding to [options] */
     val translationOptions: List<String>? = null,
     /** Optional secondary translation explanation */
-    val translationExplanation: String? = null
+    val translationExplanation: String? = null,
+    /** PYQ repeat frequency count (>= 1) for high-yield badge & scheduling */
+    val repeatCount: Int = 1
 ) {
     /** The correct answer text. */
     val correctAnswer: String get() = options[correctIndex]

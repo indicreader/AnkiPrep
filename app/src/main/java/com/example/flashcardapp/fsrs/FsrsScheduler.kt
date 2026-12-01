@@ -30,9 +30,14 @@ class FsrsScheduler(private val cardStateDao: CardStateDao) {
      * @param timeTakenMs Time spent on this question in milliseconds.
      * @return The [Rating] that was computed and applied.
      */
-    suspend fun processAnswer(cardId: Long, isCorrect: Boolean, timeTakenMs: Long): Rating {
+    suspend fun processAnswer(
+        cardId: Long,
+        isCorrect: Boolean,
+        timeTakenMs: Long,
+        repeatCount: Int = 1
+    ): Rating {
         val rating = StealthRatingMapper.mapToRating(isCorrect, timeTakenMs)
-        applyRating(cardId, rating, isCorrect)
+        applyRating(cardId, rating, isCorrect, repeatCount)
         return rating
     }
 
@@ -87,7 +92,12 @@ class FsrsScheduler(private val cardStateDao: CardStateDao) {
 
     // ── Internal ──────────────────────────────────────────────
 
-    private suspend fun applyRating(cardId: Long, rating: Rating, isCorrect: Boolean) {
+    private suspend fun applyRating(
+        cardId: Long,
+        rating: Rating,
+        isCorrect: Boolean,
+        repeatCount: Int = 1
+    ) {
         // Get or create the card's current FSRS state
         val currentState = cardStateDao.getCardState(cardId)
             ?: CardStateEntity(cardId = cardId)
@@ -107,14 +117,42 @@ class FsrsScheduler(private val cardStateDao: CardStateDao) {
         val results = algorithm.calculate(fsrsCard)
         val result = results[rating] ?: return
 
+        // Tighten interval for high-repeat PYQ cards on correct answers (lapses/wrong answers stay unchanged)
+        val intervalMultiplier = if (isCorrect) {
+            when {
+                repeatCount >= 6 -> 0.75f
+                repeatCount in 3..5 -> 0.85f
+                else -> 1.0f
+            }
+        } else {
+            1.0f
+        }
+
+        val adjustedInterval = if (intervalMultiplier < 1.0f && result.interval > 0) {
+            kotlin.math.max(1, kotlin.math.round(result.interval * intervalMultiplier).toInt())
+        } else {
+            result.interval
+        }
+
+        val adjustedDurationMillis = if (intervalMultiplier < 1.0f && result.interval > 0) {
+            val dayMs = 24L * 60L * 60L * 1000L
+            if (result.durationMillis >= dayMs) {
+                adjustedInterval * dayMs
+            } else {
+                (result.durationMillis * intervalMultiplier).toLong().coerceAtLeast(1L)
+            }
+        } else {
+            result.durationMillis
+        }
+
         // Compute new due date
-        val newDueDate = addMillisToNow(result.durationMillis)
+        val newDueDate = addMillisToNow(adjustedDurationMillis)
 
         // Build updated state
         val updatedState = currentState.copy(
             stability = result.stability,
             difficulty = result.difficulty,
-            interval = result.interval,
+            interval = adjustedInterval,
             dueDate = newDueDate.toEpochMillis(),
             lastReview = System.currentTimeMillis(),
             reviewCount = if (isCorrect) currentState.reviewCount + 1 else currentState.reviewCount,

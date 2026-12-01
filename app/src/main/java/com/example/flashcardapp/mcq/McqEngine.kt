@@ -205,7 +205,8 @@ class McqEngine(
             optionImagesJson = card.optionImagesJson,
             translationQuestion = translationQuestion,
             translationOptions = parsedCard.translationOptions,
-            translationExplanation = parsedCard.translationExplanation
+            translationExplanation = parsedCard.translationExplanation,
+            repeatCount = card.repeatCount
         )
 
         // Final validation

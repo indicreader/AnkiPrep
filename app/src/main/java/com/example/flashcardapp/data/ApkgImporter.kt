@@ -193,6 +193,12 @@ object ApkgImporter {
                             null
                         }
 
+                        val repeatCount = com.example.flashcardapp.data.core.RepeatCountParser.extractFromCardFields(
+                            front = front,
+                            back = back,
+                            tags = tagsJson
+                        )
+
                         cardEntities.add(
                             CardEntity(
                                 id = cardId,
@@ -203,7 +209,8 @@ object ApkgImporter {
                                 back = back,
                                 tags = tagsJson,
                                 deckHierarchy = finalDeckName,
-                                lastSyncTimestamp = System.currentTimeMillis()
+                                lastSyncTimestamp = System.currentTimeMillis(),
+                                repeatCount = repeatCount
                             )
                         )
                     }

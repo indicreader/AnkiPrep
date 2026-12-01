@@ -20,10 +20,10 @@ interface CardDao {
     @Query("SELECT * FROM cards WHERE deckId = :deckId ORDER BY id ASC")
     fun getCardsForDeck(deckId: Long): Flow<List<CardEntity>>
 
-    @Query("SELECT * FROM cards WHERE deckId = :deckId ORDER BY id ASC")
+    @Query("SELECT * FROM cards WHERE deckId = :deckId ORDER BY repeat_count DESC, id ASC")
     suspend fun getCardsForDeckOnce(deckId: Long): List<CardEntity>
 
-    @Query("SELECT * FROM cards WHERE deckHierarchy = :rootPath OR deckHierarchy LIKE :rootPathPrefix")
+    @Query("SELECT * FROM cards WHERE deckHierarchy = :rootPath OR deckHierarchy LIKE :rootPathPrefix ORDER BY repeat_count DESC, id ASC")
     suspend fun getCardsForRootHierarchyOnce(rootPath: String, rootPathPrefix: String): List<CardEntity>
 
     @Query("SELECT * FROM cards ORDER BY RANDOM() LIMIT :limit")
@@ -73,6 +73,12 @@ interface CardDao {
 
     @Query("DELETE FROM cards")
     suspend fun deleteAllCards()
+
+    @Query("SELECT * FROM cards ORDER BY id ASC LIMIT :limit OFFSET :offset")
+    suspend fun getCardsBatch(limit: Int, offset: Int): List<CardEntity>
+
+    @Query("UPDATE cards SET repeat_count = :repeatCount WHERE id = :cardId")
+    suspend fun updateRepeatCount(cardId: Long, repeatCount: Int)
 
     @Query("SELECT COUNT(*) FROM cards")
     suspend fun getCardCount(): Int
