@@ -155,7 +155,7 @@ class McqRouter(
             )
         }
 
-        // Build the Mcq model with the correct answer locked at index 0 (pass-through preserves order)
+        // Build the Mcq model and randomize option positions
         val mcq = Mcq(
             question = card.front.trim(),
             options = allOptions,
@@ -166,7 +166,7 @@ class McqRouter(
             explanation = explanation,
             difficulty = "medium",
             answerType = "concept"
-        )
+        ).withShuffledOptions()
 
         if (!mcq.isValid()) {
             return RouteResult.Failure("TYPE_B card id=${card.id} failed MCQ invariant check.")

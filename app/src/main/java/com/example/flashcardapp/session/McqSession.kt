@@ -76,20 +76,21 @@ data class McqSessionState(
  */
 class McqSessionManager(
     private val mode: McqSessionMode,
-    private val questions: List<Mcq>
+    questions: List<Mcq>
 ) {
-    private val masterQuestions: List<Mcq> = questions
+    private val initialShuffled: List<Mcq> = questions.map { it.withShuffledOptions() }
+    private val masterQuestions: List<Mcq> = initialShuffled
 
     private var state = McqSessionState(
         mode = mode,
-        questions = questions,
+        questions = initialShuffled,
         currentQuestionIndex = 0,
         score = 0,
         answeredQuestions = emptyList(),
         selections = emptyMap(),
         questionTimingsMs = emptyMap(),
         totalTimeTakenMs = 0L,
-        isFinished = questions.isEmpty(),
+        isFinished = initialShuffled.isEmpty(),
         activeTagFilter = null
     )
 

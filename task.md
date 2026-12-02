@@ -1,5 +1,11 @@
 # Task Tracking
 
+## Phase 59: Guaranteed Random Option Shuffling Across All Sessions
+- [x] Task 170: Phase A — `Mcq.withShuffledOptions()`, `McqEngine` `Random.Default`, and `McqRouter` Type-B Shuffling (`Mcq.kt`, `McqEngine.kt`, `McqRouter.kt`) [Complexity: Medium] (done = ./gradlew compileDebugKotlin exits 0)
+- [x] Task 171: Phase B — Session-Level & MockExam Shuffling + Unit Tests (`McqSession.kt`, `MainActivity.kt`, `McqShuffleTest.kt`) [Complexity: Medium] (done = ./gradlew testDebugUnitTest exits 0)
+
+---
+
 ## Phase 58: PYQ Repeat-Frequency Weighting in Spaced Repetition & Study Queue
 - [x] Task 165: Phase A — CardEntity `repeat_count` Schema, `MIGRATION_17_18`, and `RepeatCountParser` (`CardEntity.kt`, `AppDatabase.kt`, `RepeatCountParser.kt`) [Complexity: Medium] (done = ./gradlew compileDebugKotlin exits 0)
 - [x] Task 166: Phase B — CSV & APKG Repeat-Count Extraction & `CardDao` Paginated Queries (`CsvImporter.kt`, `ApkgImporter.kt`, `CardDao.kt`) [Complexity: Medium] (done = ./gradlew compileDebugKotlin exits 0)

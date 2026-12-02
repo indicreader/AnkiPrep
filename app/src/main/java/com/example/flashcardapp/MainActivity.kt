@@ -1819,7 +1819,7 @@ fun MainLayout(
                         allCards = allCards,
                         targetCards = targetCards.shuffled(),
                         aliases = allAliases
-                    )
+                    ).map { it.withShuffledOptions() }
                 }
                 mockQuestionsState = questions
             }

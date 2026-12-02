@@ -37,7 +37,7 @@ import kotlinx.coroutines.*
  * - Empty/blank cards are silently skipped
  */
 class McqEngine(
-    private val random: Random = Random(System.currentTimeMillis()),
+    private val random: Random = Random.Default,
     private val optionsCount: Int = 4
 ) {
     private val requiredDistractors = (optionsCount - 1).coerceAtLeast(1)
@@ -162,17 +162,10 @@ class McqEngine(
             optionsWithMeta.add(OptionMeta(cleanDistractor, d.sourceCardId, false))
         }
 
-        // Shuffle options deterministically
-        val shuffled = optionsWithMeta.shuffled(random)
-        val options = shuffled.map { it.text }
-        // BUG FIX: find correct index by isCorrect flag, not by text equality (avoids -1 on whitespace mismatch)
-        val correctIndex = shuffled.indexOfFirst { it.isCorrect }
+        // Build unshuffled options: correct at index 0 + distractors, then shuffle all aligned fields
+        val rawOptions = optionsWithMeta.map { it.text }
+        val rawDistractorIds = optionsWithMeta.drop(1).map { it.cardId }
 
-        // BUG FIX: extract distractor IDs by index position, not by text filter (avoids misalignment)
-        val distractorSourceIds = shuffled
-            .filterIndexed { i, _ -> i != correctIndex }
-            .map { it.cardId }
-            
         val explanation = when {
             parsedCard.explanation.isNotBlank() -> parsedCard.explanation.trim()
             parsed.explanation.isNotBlank() -> parsed.explanation.trim()
@@ -190,10 +183,10 @@ class McqEngine(
 
         val mcq = Mcq(
             question = displayQuestion,
-            options = options,
-            correctIndex = correctIndex,
+            options = rawOptions,
+            correctIndex = 0,
             sourceCardId = card.id,
-            distractorSourceIds = distractorSourceIds,
+            distractorSourceIds = rawDistractorIds,
             deckHierarchy = card.deckHierarchy,
             explanation = explanation,
             difficulty = difficulty,
@@ -207,7 +200,7 @@ class McqEngine(
             translationOptions = parsedCard.translationOptions,
             translationExplanation = parsedCard.translationExplanation,
             repeatCount = card.repeatCount
-        )
+        ).withShuffledOptions(random)
 
         // Final validation
         return if (mcq.isValid()) mcq else null

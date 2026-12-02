@@ -76,6 +76,59 @@ data class Mcq(
         if (normalized.distinct().size != totalOptions) return false
         return true
     }
+
+    /**
+     * Returns a copy of this MCQ with [options] freshly shuffled using [random],
+     * keeping [correctIndex], [distractorSourceIds], [translationOptions], and
+     * [optionImagesJson] aligned with the new option positions.
+     */
+    fun withShuffledOptions(random: kotlin.random.Random = kotlin.random.Random.Default): Mcq {
+        if (options.size < 2 || correctIndex !in options.indices) return this
+
+        val distractorByOrigIndex = mutableMapOf<Int, Long>()
+        var dIdx = 0
+        for (i in options.indices) {
+            if (i != correctIndex && dIdx < distractorSourceIds.size) {
+                distractorByOrigIndex[i] = distractorSourceIds[dIdx++]
+            }
+        }
+
+        val perm = options.indices.shuffled(random)
+        val newOptions = perm.map { options[it] }
+        val newCorrectIndex = perm.indexOf(correctIndex)
+        val newDistractorIds = perm
+            .filter { it != correctIndex }
+            .map { distractorByOrigIndex[it] ?: -1L }
+
+        val newTranslationOptions = translationOptions?.let { tOpts ->
+            if (tOpts.size == options.size) perm.map { tOpts[it] } else tOpts
+        }
+
+        val newOptionImagesJson = if (!optionImagesJson.isNullOrBlank()) {
+            try {
+                val gson = com.google.gson.Gson()
+                val type = object : com.google.gson.reflect.TypeToken<List<String>>() {}.type
+                val imgList: List<String>? = gson.fromJson(optionImagesJson, type)
+                if (imgList != null && imgList.size == options.size) {
+                    gson.toJson(perm.map { imgList[it] })
+                } else {
+                    optionImagesJson
+                }
+            } catch (_: Exception) {
+                optionImagesJson
+            }
+        } else {
+            optionImagesJson
+        }
+
+        return copy(
+            options = newOptions,
+            correctIndex = newCorrectIndex,
+            distractorSourceIds = newDistractorIds,
+            translationOptions = newTranslationOptions,
+            optionImagesJson = newOptionImagesJson
+        )
+    }
 }
 
 /**
