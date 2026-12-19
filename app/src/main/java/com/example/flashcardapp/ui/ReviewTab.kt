@@ -1028,6 +1028,13 @@ fun ReviewTab(
     var mockExamNode by remember { mutableStateOf<DeckNode?>(null) }
     var showSnippingDialog by remember { mutableStateOf(false) }
     var showPomodoroBar by remember { mutableStateOf(false) }
+    var showDuplicateManagerDialog by remember { mutableStateOf(false) }
+
+    if (showDuplicateManagerDialog) {
+        DuplicateManagerDialog(
+            onDismiss = { showDuplicateManagerDialog = false }
+        )
+    }
     var showBatchMockExamDialog by remember { mutableStateOf(false) }
     var showAnkiImportDialog by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -1362,6 +1369,19 @@ fun ReviewTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Find & Clean Duplicates Across Decks
+                    IconButton(
+                        onClick = { showDuplicateManagerDialog = true },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CleaningServices,
+                            contentDescription = "Find Duplicates",
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
                     // Theme Mode Toggle (Moon / Sun)
                     IconButton(
                         onClick = { onDarkModeToggle(!isDarkMode) },

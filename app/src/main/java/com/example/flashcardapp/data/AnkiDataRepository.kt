@@ -1636,6 +1636,41 @@ class AnkiDataRepository(
     suspend fun getAllCardStates(): List<com.example.flashcardapp.data.entities.CardStateEntity> = withContext(Dispatchers.IO) {
         cardStateDao.getAllCardStates()
     }
+
+    // ========================================================================
+    // Cross-Deck Duplicate Detection, Merge & Cleanup
+    // ========================================================================
+
+    suspend fun scanCrossDeckDuplicates(): List<DuplicateGroup> {
+        return CrossDeckDuplicateManager.scanDuplicates(AppDatabase.getInstance(context))
+    }
+
+    suspend fun mergeDuplicateGroup(
+        keepCardId: Long,
+        deleteCardIds: List<Long>,
+        mergeMetadata: Boolean = true
+    ): Int {
+        return CrossDeckDuplicateManager.mergeDuplicateGroup(
+            appDb = AppDatabase.getInstance(context),
+            keepCardId = keepCardId,
+            deleteCardIds = deleteCardIds,
+            mergeMetadata = mergeMetadata
+        )
+    }
+
+    suspend fun deleteDuplicateCards(cardIds: List<Long>): Int {
+        return CrossDeckDuplicateManager.deleteDuplicateCards(
+            appDb = AppDatabase.getInstance(context),
+            cardIds = cardIds
+        )
+    }
+
+    suspend fun mergeAllDuplicateGroups(groups: List<DuplicateGroup>): Int {
+        return CrossDeckDuplicateManager.mergeAllDuplicateGroups(
+            appDb = AppDatabase.getInstance(context),
+            groups = groups
+        )
+    }
 }
 
 /**

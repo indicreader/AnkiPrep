@@ -82,11 +82,17 @@ object CsvImporter {
             }
 
             val timestamp = System.currentTimeMillis()
-            val existingCards = if (targetDeckId != null) appDb.cardDao().getCardsForDeckOnce(deckId) else emptyList()
-            val existingFronts = existingCards.associateBy { it.front.trim().lowercase() }
+            val existingCards = if (duplicateStrategy == "IMPORT") {
+                appDb.cardDao().getCardsForDeckOnce(deckId)
+            } else {
+                CrossDeckDuplicateManager.loadAllCardsPaginated(appDb)
+            }
+            val tracker = CsvDeduplicationTracker(
+                existingCards = existingCards,
+                duplicateStrategy = duplicateStrategy,
+                timestamp = timestamp
+            )
 
-            val cardsToUpdateBatch = mutableListOf<CardEntity>()
-            val cardsToInsertBatch = mutableListOf<CardEntity>()
             val sampleCardsCollected = mutableListOf<CardEntity>()
             var totalProcessed = 0
             var skippedCount = 0
@@ -106,39 +112,26 @@ object CsvImporter {
                     rowIndex++
 
                     val sanitizedRow = CsvQuoteUtils.sanitizeStreamingRow(rawRow, expectedCols, delimiter)
-                    val cardEntityResult = buildCardEntityFromRow(
+                    val candidateCard = buildCardEntityFromRow(
                         row = sanitizedRow,
-                        rowIndex = rowIndex,
                         activeColumnMapping = activeColumnMapping,
-                        existingFronts = existingFronts,
-                        duplicateStrategy = duplicateStrategy,
-                        targetDeckId = targetDeckId,
                         deckId = deckId,
                         deckName = deckName,
                         timestamp = timestamp,
                         gson = gson
                     )
 
-                    if (cardEntityResult != null) {
-                        val (card, isUpdate) = cardEntityResult
-                        if (isUpdate) {
-                            cardsToUpdateBatch.add(card)
-                        } else {
-                            cardsToInsertBatch.add(card)
-                        }
-                        if (sampleCardsCollected.size < 6) {
-                            sampleCardsCollected.add(card)
+                    if (candidateCard != null) {
+                        val acceptedCard = tracker.processCandidate(candidateCard)
+                        if (acceptedCard != null && sampleCardsCollected.size < 6) {
+                            sampleCardsCollected.add(acceptedCard)
                         }
 
-                        // When batch reaches BATCH_SIZE (250), flush atomically
-                        if (cardsToInsertBatch.size + cardsToUpdateBatch.size >= BATCH_SIZE) {
-                            val insertChunk = cardsToInsertBatch.toList()
-                            val updateChunk = cardsToUpdateBatch.toList()
-                            cardsToInsertBatch.clear()
-                            cardsToUpdateBatch.clear()
-
+                        // When pending batch reaches BATCH_SIZE (200), flush atomically
+                        if (tracker.pendingCount() >= BATCH_SIZE) {
+                            val (insertChunk, updateChunk) = tracker.flushBatch()
                             appDb.withTransaction {
-                                ensureDeckEntityExists(appDb, deckId, deckName, totalProcessed + insertChunk.size, timestamp)
+                                ensureDeckEntityExists(appDb, deckId, deckName, insertChunk.size, timestamp)
                                 if (insertChunk.isNotEmpty()) {
                                     appDb.cardDao().insertCardsIgnore(insertChunk)
                                 }
@@ -156,14 +149,10 @@ object CsvImporter {
             }
 
             // Flush remaining cards in atomic transaction
-            if (cardsToInsertBatch.isNotEmpty() || cardsToUpdateBatch.isNotEmpty()) {
-                val insertChunk = cardsToInsertBatch.toList()
-                val updateChunk = cardsToUpdateBatch.toList()
-                cardsToInsertBatch.clear()
-                cardsToUpdateBatch.clear()
-
+            if (tracker.pendingCount() > 0) {
+                val (insertChunk, updateChunk) = tracker.flushBatch()
                 appDb.withTransaction {
-                    ensureDeckEntityExists(appDb, deckId, deckName, totalProcessed + insertChunk.size, timestamp)
+                    ensureDeckEntityExists(appDb, deckId, deckName, insertChunk.size, timestamp)
                     if (insertChunk.isNotEmpty()) {
                         appDb.cardDao().insertCardsIgnore(insertChunk)
                     }
@@ -175,6 +164,7 @@ object CsvImporter {
                 onProgress?.invoke(totalProcessed, totalProcessed)
             }
 
+            val totalDuplicatesEliminated = tracker.duplicatesEliminated
             if (totalProcessed == 0) {
                 return@withContext ImportResult(
                     success = false,
@@ -182,11 +172,11 @@ object CsvImporter {
                     totalDecks = 0,
                     totalNotes = 0,
                     totalCards = 0,
-                    error = "No valid flashcard rows found. ($skippedCount rows skipped due to empty front/back or parsing errors)."
+                    error = "No valid flashcard rows found. ($skippedCount rows skipped due to empty front/back or parsing errors, $totalDuplicatesEliminated duplicates eliminated)."
                 )
             }
 
-            Log.i(TAG, "Streaming CSV import complete for '$deckName'. Success: $totalProcessed, Skipped: $skippedCount")
+            Log.i(TAG, "Streaming CSV import complete for '$deckName'. Processed: $totalProcessed, Skipped: $skippedCount, Duplicates eliminated: $totalDuplicatesEliminated")
             ImportResult(
                 success = true,
                 fileName = fileName,
@@ -311,36 +301,39 @@ object CsvImporter {
             }
 
             val timestamp = System.currentTimeMillis()
-            val existingCards = if (targetDeckId != null) appDb.cardDao().getCardsForDeckOnce(deckId) else emptyList()
-            val existingFronts = existingCards.associateBy { it.front.trim().lowercase() }
+            val existingCards = if (duplicateStrategy == "IMPORT") {
+                appDb.cardDao().getCardsForDeckOnce(deckId)
+            } else {
+                CrossDeckDuplicateManager.loadAllCardsPaginated(appDb)
+            }
+            val tracker = CsvDeduplicationTracker(
+                existingCards = existingCards,
+                duplicateStrategy = duplicateStrategy,
+                timestamp = timestamp
+            )
 
-            val cardsToUpdate = mutableListOf<CardEntity>()
-            val cardsToInsert = mutableListOf<CardEntity>()
             var skippedCount = 0
             val gson = Gson()
 
-            for ((index, row) in dataRows.withIndex()) {
-                val cardEntityResult = buildCardEntityFromRow(
+            for (row in dataRows) {
+                val candidateCard = buildCardEntityFromRow(
                     row = row,
-                    rowIndex = index,
                     activeColumnMapping = activeColumnMapping,
-                    existingFronts = existingFronts,
-                    duplicateStrategy = duplicateStrategy,
-                    targetDeckId = targetDeckId,
                     deckId = deckId,
                     deckName = deckName,
                     timestamp = timestamp,
                     gson = gson
                 )
-                if (cardEntityResult != null) {
-                    val (card, isUpdate) = cardEntityResult
-                    if (isUpdate) cardsToUpdate.add(card) else cardsToInsert.add(card)
+                if (candidateCard != null) {
+                    tracker.processCandidate(candidateCard)
                 } else {
                     skippedCount++
                 }
             }
 
+            val (cardsToInsert, cardsToUpdate) = tracker.flushBatch()
             val totalProcessed = cardsToUpdate.size + cardsToInsert.size
+            val totalDuplicatesEliminated = tracker.duplicatesEliminated
             if (totalProcessed == 0) {
                 return@withContext ImportResult(
                     success = false,
@@ -348,7 +341,7 @@ object CsvImporter {
                     totalDecks = 0,
                     totalNotes = 0,
                     totalCards = 0,
-                    error = "No valid flashcard rows found. ($skippedCount rows skipped due to empty front/back or parsing errors)."
+                    error = "No valid flashcard rows found. ($skippedCount rows skipped due to empty front/back or parsing errors, $totalDuplicatesEliminated duplicates eliminated)."
                 )
             }
 
@@ -363,7 +356,7 @@ object CsvImporter {
             }
             onProgress?.invoke(totalProcessed, totalProcessed)
 
-            Log.i(TAG, "CSV import complete for '$deckName'. Success: $totalProcessed, Skipped: $skippedCount")
+            Log.i(TAG, "CSV import complete for '$deckName'. Processed: $totalProcessed, Skipped: $skippedCount, Duplicates eliminated: $totalDuplicatesEliminated")
             ImportResult(
                 success = true,
                 fileName = fileName,
@@ -387,16 +380,12 @@ object CsvImporter {
 
     private fun buildCardEntityFromRow(
         row: List<String>,
-        rowIndex: Int,
         activeColumnMapping: Map<Int, String>?,
-        existingFronts: Map<String, CardEntity>,
-        duplicateStrategy: String,
-        targetDeckId: Long?,
         deckId: Long,
         deckName: String,
         timestamp: Long,
         gson: Gson
-    ): Pair<CardEntity, Boolean>? {
+    ): CardEntity? {
         var front = ""
         var back = ""
         var tagsJson = "[]"
@@ -559,31 +548,14 @@ object CsvImporter {
             tagsJson = gson.toJson(tagsList.distinct())
         }
 
-        var cardId = kotlin.math.abs(java.util.UUID.randomUUID().mostSignificantBits)
-        val frontKey = front.lowercase()
-        val existing = existingFronts[frontKey]
-        var isUpdate = false
-
-        if (existing != null) {
-            when (duplicateStrategy) {
-                "SKIP" -> return null
-                "IMPORT" -> cardId = kotlin.math.abs(java.util.UUID.randomUUID().mostSignificantBits)
-                "UPDATE" -> {
-                    cardId = existing.id
-                    isUpdate = true
-                }
-            }
-        } else if (targetDeckId != null) {
-            cardId = kotlin.math.abs(java.util.UUID.randomUUID().mostSignificantBits)
-        }
-
+        val cardId = kotlin.math.abs(java.util.UUID.randomUUID().mostSignificantBits)
         val repeatCount = com.example.flashcardapp.data.core.RepeatCountParser.extractFromCardFields(
             front = front,
             back = back,
             tags = tagsJson
         )
 
-        val card = CardEntity(
+        return CardEntity(
             id = cardId,
             noteId = cardId,
             deckId = deckId,
@@ -595,7 +567,6 @@ object CsvImporter {
             lastSyncTimestamp = timestamp,
             repeatCount = repeatCount
         )
-        return Pair(card, isUpdate)
     }
 
     private fun detectDelimiterFromLines(lines: List<String>): Char {
@@ -702,6 +673,127 @@ object CsvImporter {
             if (cut != -1) result = result?.substring(cut + 1)
         }
         return result ?: "import.csv"
+    }
+}
+
+/**
+ * Tracks seen questions during a CSV import to eliminate repeated questions
+ * (both within the CSV file itself and against existing cards in the target deck)
+ * while incrementing `repeatCount` on the kept card.
+ */
+internal class CsvDeduplicationTracker(
+    existingCards: List<CardEntity>,
+    private val duplicateStrategy: String,
+    private val timestamp: Long
+) {
+    private val existingByKey: MutableMap<String, CardEntity> = existingCards
+        .associateBy { normalizeQuestionKey(it.front) }
+        .toMutableMap()
+
+    private val seenInCsvByKey: MutableMap<String, CardEntity> = mutableMapOf()
+    private val flushedNewCardIds = mutableSetOf<Long>()
+
+    private val cardsToInsert = mutableListOf<CardEntity>()
+    private val cardsToUpdate = mutableListOf<CardEntity>()
+
+    var duplicatesEliminated: Int = 0
+        private set
+
+    fun pendingCount(): Int = cardsToInsert.size + cardsToUpdate.size
+
+    fun flushBatch(): Pair<List<CardEntity>, List<CardEntity>> {
+        val insertChunk = cardsToInsert.toList()
+        val updateChunk = cardsToUpdate.toList()
+        insertChunk.forEach { flushedNewCardIds.add(it.id) }
+        cardsToInsert.clear()
+        cardsToUpdate.clear()
+        return Pair(insertChunk, updateChunk)
+    }
+
+    /**
+     * Evaluates a parsed [candidate] card against already-seen CSV rows and existing deck cards.
+     * Returns the accepted [CardEntity] (new or updated) if it should be recorded as a sample,
+     * or `null` if it was eliminated as a duplicate.
+     */
+    fun processCandidate(candidate: CardEntity): CardEntity? {
+        val key = normalizeQuestionKey(candidate.front)
+
+        val seenInCsv = seenInCsvByKey[key]
+        if (seenInCsv != null) {
+            val incremented = seenInCsv.copy(
+                repeatCount = seenInCsv.repeatCount + 1,
+                lastSyncTimestamp = timestamp
+            )
+            seenInCsvByKey[key] = incremented
+            duplicatesEliminated++
+            updateKeptCard(incremented)
+            return null
+        }
+
+        val existing = existingByKey[key]
+        if (existing != null) {
+            return when (duplicateStrategy) {
+                "IMPORT" -> {
+                    seenInCsvByKey[key] = candidate
+                    cardsToInsert.add(candidate)
+                    candidate
+                }
+                "UPDATE" -> {
+                    val updated = existing.copy(
+                        back = candidate.back,
+                        tags = candidate.tags,
+                        repeatCount = maxOf(existing.repeatCount, candidate.repeatCount) + 1,
+                        lastSyncTimestamp = timestamp
+                    )
+                    seenInCsvByKey[key] = updated
+                    existingByKey[key] = updated
+                    duplicatesEliminated++
+                    upsertUpdateQueue(updated)
+                    updated
+                }
+                else -> { // "SKIP" or fallback
+                    val bumped = existing.copy(
+                        repeatCount = existing.repeatCount + 1,
+                        lastSyncTimestamp = timestamp
+                    )
+                    seenInCsvByKey[key] = bumped
+                    existingByKey[key] = bumped
+                    duplicatesEliminated++
+                    upsertUpdateQueue(bumped)
+                    null
+                }
+            }
+        }
+
+        seenInCsvByKey[key] = candidate
+        cardsToInsert.add(candidate)
+        return candidate
+    }
+
+    private fun updateKeptCard(updated: CardEntity) {
+        if (updated.id !in flushedNewCardIds) {
+            val insertIdx = cardsToInsert.indexOfFirst { it.id == updated.id }
+            if (insertIdx >= 0) {
+                cardsToInsert[insertIdx] = updated
+                return
+            }
+        }
+        upsertUpdateQueue(updated)
+    }
+
+    private fun upsertUpdateQueue(updated: CardEntity) {
+        val updateIdx = cardsToUpdate.indexOfFirst { it.id == updated.id }
+        if (updateIdx >= 0) {
+            cardsToUpdate[updateIdx] = updated
+        } else {
+            cardsToUpdate.add(updated)
+        }
+    }
+
+    companion object {
+        fun normalizeQuestionKey(front: String): String {
+            return front.trim().replace(Regex("\\s+"), " ").lowercase()
+        }
     }
 }
 

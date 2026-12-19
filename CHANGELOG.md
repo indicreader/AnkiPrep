@@ -5,6 +5,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [5.30] - 2026-12-19
+
+### Added
+- **Cross-Deck Duplicate Question Manager:**
+  - Scan all decks from **Manage Decks** or **Settings → Storage → Scan & Clean Duplicate Questions** to inspect duplicate groups, choose which copy to keep, and **Delete Marked**, **Merge**, or **Merge All**.
+  - Merging combines `repeat_count`, merges unique tags, preserves starred/rating/FSRS metadata on the kept card, and recalculates affected deck card counts.
+- **Resume-Pack Startup Notification (`ResumePackNotifier`):**
+  - Sends a single notification on app open reminding you to resume and finish your most recent unfinished pack.
+
+### Improved
+- **Automatic Cross-Deck CSV Deduplication (`CsvImporter` & `CsvDeduplicationTracker`):**
+  - CSV imports now deduplicate repeated questions both within the CSV file (across streaming batches) and across all existing decks in Room, incrementing `repeat_count` on the kept card.
+
+### Fixed
+- Eliminated duplicate Exam Tracker and Current Affairs push notifications on app open.
+
+---
+
 ## [5.18] - 2026-11-03
 
 ### Added

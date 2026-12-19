@@ -496,6 +496,11 @@ fun MainLayout(
         // Schedule periodic Daily Current Affairs background sync worker (24-hour cycle)
         com.example.flashcardapp.data.ca.DailyCurrentAffairsWorker.schedulePeriodicSync(context)
 
+        // Show at most one notification on app open to resume any unfinished pack
+        coroutineScope.launch(Dispatchers.IO) {
+            com.example.flashcardapp.receiver.ResumePackNotifier.notifyIfUnfinishedPackOnOpen(context)
+        }
+
         // Load Room stats (fast read from already-open DB) — safe after yield
         reloadDbStats()
 
@@ -544,9 +549,6 @@ fun MainLayout(
                                     .putString("exam_hash_$url", newHash)
                                     .putBoolean("exam_has_delta_$url", true)
                                     .apply()
-                                
-                                // Show native notification
-                                showExamNotification(context, name)
                             } else if (cachedHash == null) {
                                 profilePrefs.edit()
                                     .putString("exam_hash_$url", newHash)
@@ -1380,7 +1382,10 @@ fun MainLayout(
                         val attemptedIds = when {
                             screen.isStarredOnly -> progressManager.getAllAttemptedCardIds().toSet()
                             screen.customDeckIds != null -> screen.customDeckIds.flatMap { progressManager.getAttemptedCardIds(it) }.toSet()
-                            else -> progressManager.getAttemptedCardIds(screen.deck.id).toSet()
+                            else -> {
+                                com.example.flashcardapp.receiver.ResumePackNotifier.recordLastStudiedPack(context, screen.deck.id)
+                                progressManager.getAttemptedCardIds(screen.deck.id).toSet()
+                            }
                         }
                         targetCards = targetCards.filter { !attemptedIds.contains(it.id) }
                     }

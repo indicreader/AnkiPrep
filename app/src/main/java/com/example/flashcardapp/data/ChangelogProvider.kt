@@ -17,6 +17,28 @@ data class AppVersionRelease(
 object ChangelogProvider {
     val releases: List<AppVersionRelease> = listOf(
         AppVersionRelease(
+            versionName = "5.30",
+            versionCode = 194,
+            releaseDate = "December 2026",
+            title = "Cross-Deck Deduplication & Resume Pack Reminders",
+            highlights = listOf(
+                ReleaseHighlightItem(
+                    title = "Cross-Deck Duplicate Manager",
+                    description = "Scan all decks from Manage Decks or Settings -> Storage to review duplicate groups, mark copies, and Merge or Delete while combining Repeated Nx counts, tags, and FSRS/starred state."
+                ),
+                ReleaseHighlightItem(
+                    title = "Automatic Cross-Deck CSV Deduplication",
+                    description = "CSV imports now eliminate repeated questions both within the file and across all existing decks, keeping one copy and incrementing its repeat frequency.",
+                    tag = "IMPROVED"
+                ),
+                ReleaseHighlightItem(
+                    title = "Single Resume-Pack Notification on Open",
+                    description = "Fixed duplicate startup notifications on app open and replaced them with a single reminder to resume and finish your most recent unfinished pack.",
+                    tag = "FIXED"
+                )
+            )
+        ),
+        AppVersionRelease(
             versionName = "5.18",
             versionCode = 182,
             releaseDate = "November 2026",

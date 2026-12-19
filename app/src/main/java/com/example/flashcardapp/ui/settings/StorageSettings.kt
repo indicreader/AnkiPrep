@@ -72,6 +72,13 @@ fun StorageSubCategoryScreen(
 ) {
     val context = LocalContext.current
     val repository = remember { SettingsRepository.getInstance(context) }
+    var showDuplicateManager by remember { mutableStateOf(false) }
+
+    if (showDuplicateManager) {
+        com.example.flashcardapp.ui.DuplicateManagerDialog(
+            onDismiss = { showDuplicateManager = false }
+        )
+    }
 
     when (subCategory) {
         SettingsSubCategory.DATABASE_STATS -> {
@@ -395,6 +402,16 @@ fun StorageSubCategoryScreen(
                             icon = Icons.Outlined.CleaningServices,
                             onClick = onClearCache,
                             trailingText = "Clear"
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                        SettingActionItem(
+                            title = "Scan & Clean Duplicate Questions",
+                            description = "Find, merge, or delete repeated questions across all decks",
+                            icon = Icons.Outlined.FindReplace,
+                            onClick = { showDuplicateManager = true },
+                            trailingText = "Scan"
                         )
                     }
                 }

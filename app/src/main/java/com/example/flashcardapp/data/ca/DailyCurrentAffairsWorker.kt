@@ -67,10 +67,6 @@ class DailyCurrentAffairsWorker(
 
             if (allNewQuestions.isNotEmpty()) {
                 CurrentAffairsDeckAppender.appendQuestionsAndSyncDb(context, allNewQuestions)
-                showNotification(
-                    title = "Daily Current Affairs Updated",
-                    message = "Added ${allNewQuestions.size} new exam-oriented MCQs to Current Affairs deck."
-                )
                 Log.i(TAG, "Successfully processed and appended ${allNewQuestions.size} new MCQs.")
             } else {
                 Log.i(TAG, "Current Affairs sync completed. No new items found.")
