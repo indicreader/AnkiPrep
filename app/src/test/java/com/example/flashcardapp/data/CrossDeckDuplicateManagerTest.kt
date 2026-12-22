@@ -49,6 +49,21 @@ class CrossDeckDuplicateManagerTest {
     }
 
     @Test
+    fun `groupDuplicates matches questions differing by topic prefix, numbering, HTML, and punctuation`() {
+        val cards = listOf(
+            makeCard(1L, 10L, "[Rhombus Area] Find the area of this rhombus with diagonals 12 cm and 16 cm."),
+            makeCard(2L, 20L, "Q1. <img src=\"rhombus.png\"> Find the area of this rhombus with diagonals 12 cm and 16 cm?"),
+            makeCard(3L, 30L, "1) Find the area of this rhombus with diagonals 12 cm and 16 cm!")
+        )
+        val groups = CrossDeckDuplicateManager.groupDuplicates(
+            cards = cards,
+            deckNamesById = mapOf(10L to "D1", 20L to "D2", 30L to "D3")
+        )
+        assertEquals(1, groups.size)
+        assertEquals(3, groups[0].cards.size)
+    }
+
+    @Test
     fun `mergeTagsJson combines unique tags and ignores empty arrays`() {
         val merged = CrossDeckDuplicateManager.mergeTagsJson(
             listOf(

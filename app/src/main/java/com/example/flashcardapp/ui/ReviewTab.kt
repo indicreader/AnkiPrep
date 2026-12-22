@@ -985,6 +985,16 @@ fun ReviewTab(
 ) {
     val currentLanguage by com.example.flashcardapp.data.TranslationManager.currentLanguage.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
+    var searchQuestionsMode by remember { mutableStateOf(false) }
+    var questionSearchResults by remember { mutableStateOf<List<com.example.flashcardapp.data.entities.CardEntity>>(emptyList()) }
+    val searchContext = LocalContext.current
+    LaunchedEffect(searchQuery, searchQuestionsMode) {
+        questionSearchResults = if (searchQuestionsMode && searchQuery.isNotBlank()) {
+            com.example.flashcardapp.data.AnkiDataRepository.getInstance(searchContext).searchCards(searchQuery)
+        } else {
+            emptyList()
+        }
+    }
     val listState = rememberLazyListState()
     var isFabVisible by remember { mutableStateOf(true) }
     var lastScrollOffset by remember { mutableStateOf(0) }
@@ -1042,6 +1052,19 @@ fun ReviewTab(
     val context = LocalContext.current
     val settingsRepo = remember { SettingsRepository.getInstance(context) }
     val repo = remember { com.example.flashcardapp.data.AnkiDataRepository.getInstance(context) }
+    val sessionRecords by com.example.flashcardapp.data.AppDatabase.getInstance(context)
+        .sessionRecordDao()
+        .getAllRecordsFlow()
+        .collectAsState(initial = emptyList())
+    val practicedTodayDeckIds = remember(sessionRecords) {
+        val startOfTodayMillis = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        sessionRecords.filter { it.timestamp >= startOfTodayMillis }.map { it.deckId }.toSet()
+    }
     
     val allCards by repo.observeAllCards().collectAsState(initial = emptyList())
     val availableTags = remember(allCards) {
@@ -1417,7 +1440,13 @@ fun ReviewTab(
             // Search bar
             OutlinedTextField(
                 value = searchQuery, onValueChange = { searchQuery = it },
-                placeholder = { Text(com.example.flashcardapp.data.TranslationManager.getString("search_decks"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)) },
+                placeholder = {
+                    Text(
+                        if (searchQuestionsMode) "Search questions & answers across all decks..."
+                        else com.example.flashcardapp.data.TranslationManager.getString("search_decks"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    )
+                },
                 modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -1427,6 +1456,86 @@ fun ReviewTab(
                 ),
                 leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = !searchQuestionsMode,
+                    onClick = { searchQuestionsMode = false },
+                    label = { Text("Decks") }
+                )
+                FilterChip(
+                    selected = searchQuestionsMode,
+                    onClick = { searchQuestionsMode = true },
+                    label = { Text("Questions") }
+                )
+            }
+
+            if (searchQuestionsMode && searchQuery.isNotBlank()) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 84.dp)
+                ) {
+                    if (questionSearchResults.isEmpty()) {
+                        item {
+                            Text(
+                                text = "No matching questions found for \"$searchQuery\".",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 16.dp)
+                            )
+                        }
+                    } else {
+                        items(questionSearchResults, key = { it.id }) { card ->
+                            val targetDeck = decks.firstOrNull { it.id == card.deckId }
+                                ?: AnkiDeck(id = card.deckId, name = card.deckHierarchy.ifBlank { "Deck" })
+                            Card(
+                                onClick = { onSelectDeck(targetDeck) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = card.front,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = card.deckHierarchy.ifBlank { targetDeck.name },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (card.repeatCount > 1) {
+                                            Text(
+                                                text = "Repeated ${card.repeatCount}x",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return@Column
+            }
 
             // Collapsible Tag Filter Bar
             if (availableTags.isNotEmpty()) {
@@ -1605,6 +1714,14 @@ fun ReviewTab(
 
                         val isNodeSelected = selectedNodePaths.contains(node.fullPath)
                         val isBeingDragged = draggingNodePath == node.fullPath
+                        val isPracticedToday = remember(node, practicedTodayDeckIds) {
+                            fun hasPracticedDescendant(current: DeckNode): Boolean {
+                                val deckId = current.deck?.id
+                                if (deckId != null && deckId in practicedTodayDeckIds) return true
+                                return current.children.any { hasPracticedDescendant(it) }
+                            }
+                            hasPracticedDescendant(node)
+                        }
                         val isSibling = draggingNodePath != null && activeSiblingPaths.contains(node.fullPath)
                         val sibIdx = if (isSibling) activeSiblingPaths.indexOf(node.fullPath) else -1
 
@@ -1662,6 +1779,7 @@ fun ReviewTab(
                                 containerColor = when {
                                     isBeingDragged -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkMode) 0.85f else 0.95f)
                                     isNodeSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkMode) 0.35f else 0.5f)
+                                    isPracticedToday -> Color(0xFF2E7D32).copy(alpha = if (isDarkMode) 0.28f else 0.16f)
                                     else -> cardContainerColor
                                 }
                             ),
@@ -1669,6 +1787,8 @@ fun ReviewTab(
                                 if (isBeingDragged || isNodeSelected) 2.dp else 1.dp,
                                 if (isBeingDragged || isNodeSelected) {
                                     SolidColor(MaterialTheme.colorScheme.primary)
+                                } else if (isPracticedToday) {
+                                    SolidColor(Color(0xFF4CAF50).copy(alpha = 0.55f))
                                 } else {
                                     Brush.linearGradient(
                                         listOf(

@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIntent(intent)
+        applyFocusMode(SettingsRepository.getInstance(this).focusModeEnabled)
         setContent {
             val context = LocalContext.current
             val settingsRepo = remember { SettingsRepository.getInstance(context) }
@@ -159,6 +160,11 @@ class MainActivity : ComponentActivity() {
             var customPrimaryColor by remember { mutableStateOf(settingsRepo.customPrimaryColor) }
             var customAccentColor by remember { mutableStateOf(settingsRepo.customAccentColor) }
             var morphismElevationFactor by remember { mutableStateOf(settingsRepo.morphismElevationFactor) }
+            var focusModeEnabled by remember { mutableStateOf(settingsRepo.focusModeEnabled) }
+
+            LaunchedEffect(focusModeEnabled) {
+                applyFocusMode(focusModeEnabled)
+            }
 
             DisposableEffect(settingsRepo) {
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -168,6 +174,7 @@ class MainActivity : ComponentActivity() {
                         "morphism_elevation_factor" -> morphismElevationFactor = settingsRepo.morphismElevationFactor
                         "theme_preset" -> themePreset = settingsRepo.themePreset
                         "use_dynamic_wallpaper_theme" -> useDynamicWallpaper = settingsRepo.useDynamicWallpaperTheme
+                        "focus_mode_enabled" -> focusModeEnabled = settingsRepo.focusModeEnabled
                     }
                 }
                 settingsRepo.registerOnSharedPreferenceChangeListener(listener)
@@ -253,6 +260,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyFocusMode(SettingsRepository.getInstance(this).focusModeEnabled)
+        }
+    }
+
+    private fun applyFocusMode(enabled: Boolean) {
+        val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        if (enabled) {
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         intent?.let { handleIntent(it) }
@@ -266,48 +291,92 @@ class MainActivity : ComponentActivity() {
             else -> null
         } ?: return
 
-        // Determine file type from URI path or MIME type
+        // Determine file type from display name, URI path, or MIME type
+        val displayName = resolveIntentFileName(uri).lowercase()
         val path = uri.path?.lowercase() ?: ""
         val mimeType = intent.type?.lowercase() ?: ""
-        val isCsv = path.endsWith(".csv") || mimeType.contains("csv") ||
+        val isCsv = displayName.endsWith(".csv") || path.endsWith(".csv") || mimeType.contains("csv") ||
             mimeType == "text/plain" || mimeType == "text/comma-separated-values"
+        val isApkg = displayName.endsWith(".apkg") || path.endsWith(".apkg")
+        val isZip = !isApkg && (
+            displayName.endsWith(".zip") || path.endsWith(".zip") ||
+                mimeType == "application/zip" || mimeType == "application/x-zip-compressed" ||
+                mimeType == "multipart/x-zip"
+            )
 
         lifecycleScope.launch {
             val repo = AnkiDataRepository.getInstance(applicationContext)
-            if (isCsv) {
-                Toast.makeText(applicationContext, "Importing CSV deck...", Toast.LENGTH_SHORT).show()
-                val result = repo.importCsv(uri)
-                if (result.success) {
-                    Toast.makeText(
-                        applicationContext,
-                        "Imported CSV: ${result.fileName}\nCards: ${result.totalCards}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    Toast.makeText(
-                        applicationContext,
-                        "CSV import failed: ${result.error}",
-                        Toast.LENGTH_LONG
-                    ).show()
+            when {
+                isCsv -> {
+                    Toast.makeText(applicationContext, "Importing CSV deck...", Toast.LENGTH_SHORT).show()
+                    val result = repo.importCsv(uri)
+                    if (result.success) {
+                        Toast.makeText(
+                            applicationContext,
+                            "Imported CSV: ${result.fileName}\nCards: ${result.totalCards}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        Toast.makeText(
+                            applicationContext,
+                            "CSV import failed: ${result.error}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
-            } else {
-                Toast.makeText(applicationContext, "Importing APKG deck...", Toast.LENGTH_SHORT).show()
-                val result = repo.importApkg(uri)
-                if (result.success) {
-                    Toast.makeText(
-                        applicationContext,
-                        "Imported ${result.fileName}\nDecks: ${result.totalDecks}, Cards: ${result.totalCards}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    Toast.makeText(
-                        applicationContext,
-                        "Import failed: ${result.error}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                isZip -> {
+                    Toast.makeText(applicationContext, "Importing ZIP deck...", Toast.LENGTH_SHORT).show()
+                    val result = repo.importZip(uri)
+                    if (result.success) {
+                        Toast.makeText(
+                            applicationContext,
+                            "Imported ZIP: ${result.fileName}\nDecks: ${result.totalDecks}, Cards: ${result.totalCards}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        Toast.makeText(
+                            applicationContext,
+                            "ZIP import failed: ${result.error}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                else -> {
+                    Toast.makeText(applicationContext, "Importing APKG deck...", Toast.LENGTH_SHORT).show()
+                    val result = repo.importApkg(uri)
+                    if (result.success) {
+                        Toast.makeText(
+                            applicationContext,
+                            "Imported ${result.fileName}\nDecks: ${result.totalDecks}, Cards: ${result.totalCards}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        Toast.makeText(
+                            applicationContext,
+                            "Import failed: ${result.error}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
         }
+    }
+
+    private fun resolveIntentFileName(uri: Uri): String {
+        if (uri.scheme == "content") {
+            try {
+                contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            cursor.getString(idx)?.let { return it }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return uri.lastPathSegment ?: uri.path ?: ""
     }
 }
 
@@ -393,7 +462,7 @@ fun MainLayout(
 ) {
     val context = LocalContext.current
     var currentScreen by remember { mutableStateOf<Screen>(Screen.DeckSelection) }
-    var userMode by remember { mutableStateOf("offline") }
+    var activeTab by remember { mutableStateOf("Dashboard") }
     var hasPermission by remember { mutableStateOf(false) }
 
     // Observe cached decks from Room database reactive stream
@@ -439,7 +508,6 @@ fun MainLayout(
     var showExplanations by remember { mutableStateOf(settingsRepo.showExplanations) }
     var showTags by remember { mutableStateOf(settingsRepo.showTags) }
     var timeLimitSeconds by remember { mutableStateOf(settingsRepo.timeLimitSeconds) }
-    var deleteImagesOnCardDelete by remember { mutableStateOf(settingsRepo.deleteImagesOnCardDelete) }
     val currentLanguage by TranslationManager.currentLanguage.collectAsState()
 
     // Database cache status stats
@@ -492,9 +560,6 @@ fun MainLayout(
 
         // Yield compositor so the first frame paints before any heavy work
         kotlinx.coroutines.yield()
-
-        // Schedule periodic Daily Current Affairs background sync worker (24-hour cycle)
-        com.example.flashcardapp.data.ca.DailyCurrentAffairsWorker.schedulePeriodicSync(context)
 
         // Show at most one notification on app open to resume any unfinished pack
         coroutineScope.launch(Dispatchers.IO) {
@@ -980,6 +1045,8 @@ fun MainLayout(
                  attemptsToday = attemptsToday,
                  isDarkMode = isDarkMode,
                  onDarkModeToggle = onDarkModeToggle,
+                 activeTab = activeTab,
+                 onTabChange = { activeTab = it },
                  useOledBlack = useOledBlack,
                  onUseOledBlackToggle = onUseOledBlackToggle,
                  fontScaleFactor = fontScaleFactor,
@@ -1095,8 +1162,11 @@ fun MainLayout(
                  },
                  repo = repo,
                  onStartRevisionSession = { deckIds, isStarredOnly, sessionMode ->
+                     val isMistakeBank = deckIds == listOf(-400L)
                      val dummyDeck = if (isStarredOnly) {
                          AnkiDeck(id = -200L, name = "Starred Questions")
+                     } else if (isMistakeBank) {
+                         AnkiDeck(id = -400L, name = "Mistake Bank")
                      } else if (deckIds.size == 1) {
                          val matchingDeck = decksList.find { it.id == deckIds.first() }
                          matchingDeck ?: AnkiDeck(id = deckIds.first(), name = "Selected Deck")
@@ -1106,14 +1176,17 @@ fun MainLayout(
                      currentScreen = Screen.Quiz(
                          deck = dummyDeck,
                          mode = sessionMode,
-                         customDeckIds = deckIds.takeIf { !isStarredOnly && it.size > 1 },
+                         customDeckIds = deckIds.takeIf { !isStarredOnly && !isMistakeBank && it.size > 1 },
                          isStarredOnly = isStarredOnly,
                          allowReattempt = true
                      )
                  },
                  onStartRevisionMockExam = { deckIds, isStarredOnly, positiveMarks, negativePenalty, durationMinutes ->
+                     val isMistakeBank = deckIds == listOf(-400L)
                      val dummyDeck = if (isStarredOnly) {
                          AnkiDeck(id = -200L, name = "Starred Questions")
+                     } else if (isMistakeBank) {
+                         AnkiDeck(id = -400L, name = "Mistake Bank")
                      } else if (deckIds.size == 1) {
                          val matchingDeck = decksList.find { it.id == deckIds.first() }
                          matchingDeck ?: AnkiDeck(id = deckIds.first(), name = "Selected Deck")
@@ -1123,7 +1196,7 @@ fun MainLayout(
                      currentScreen = Screen.MockExam(
                          deck = dummyDeck,
                          preset = com.example.flashcardapp.mock.ExamPreset.SSC_CGL,
-                         customDeckIds = deckIds.takeIf { !isStarredOnly && it.size > 1 },
+                         customDeckIds = deckIds.takeIf { !isStarredOnly && !isMistakeBank && it.size > 1 },
                          isStarredOnly = isStarredOnly,
                          positiveMarks = positiveMarks,
                          negativePenalty = negativePenalty,
@@ -1314,8 +1387,10 @@ fun MainLayout(
 
             BackHandler {
                 if (!adDismissed) {
+                    activeTab = "Review"
                     currentScreen = Screen.DeckSelection
                 } else if (mcqsState == null) {
+                    activeTab = "Review"
                     currentScreen = Screen.DeckSelection
                 } else {
                     showAbandonDialog = true
@@ -1351,6 +1426,9 @@ fun MainLayout(
                         val starredIds = repo.getAllUserMetadataOnce().filter { it.isStarred }.map { it.cardId }.toSet()
                         allCards = repo.getAllCards()
                         targetCards = allCards.filter { starredIds.contains(it.id) }
+                    } else if (screen.deck.id == -400L) {
+                        allCards = repo.getAllCards()
+                        targetCards = repo.getMistakeCardsOnce()
                     } else if (screen.customDeckIds != null) {
                         allCards = repo.getAllCards()
                         targetCards = allCards.filter { screen.customDeckIds.contains(it.deckId) }
@@ -1399,16 +1477,14 @@ fun MainLayout(
                         val incorrectCountMap = attemptsList.filter { !it.isCorrect }.groupBy { it.cardId }.mapValues { it.value.size }
                         val statesMap = repo.getAllCardStates().associateBy { it.cardId }
 
-                        // Priority hierarchy:
-                        // 1. Explicit user rating (>= 1 stars first, descending)
-                        // 2. Frequency of incorrect attempts (more mistakes first)
-                        // 3. FSRS difficulty (harder cards first)
-                        // 4. Stable fallback to all remaining cards
-                        targetCards = targetCards.sortedWith(
-                            compareByDescending<CardEntity> { ratingMap[it.id] ?: 0 }
-                                .thenByDescending { incorrectCountMap[it.id] ?: 0 }
-                                .thenByDescending { statesMap[it.id]?.difficulty ?: 0.0 }
-                        )
+                        // Filter to only star-rated questions (1..5 stars), sorted 5★ down to 1★
+                        targetCards = targetCards
+                            .filter { (ratingMap[it.id] ?: 0) > 0 }
+                            .sortedWith(
+                                compareByDescending<CardEntity> { ratingMap[it.id] ?: 0 }
+                                    .thenByDescending { incorrectCountMap[it.id] ?: 0 }
+                                    .thenByDescending { statesMap[it.id]?.difficulty ?: 0.0 }
+                            )
 
                         if (questionLimit > 0 && targetCards.size > questionLimit) {
                             targetCards = targetCards.take(questionLimit)
@@ -1489,15 +1565,6 @@ fun MainLayout(
                 }
             }
 
-            // adSessionKey: unique timestamp when this quiz session was created.
-            // This ensures RealAdmobInterstitialAd's LaunchedEffect re-fires every
-            // new quiz — even if the same InterstitialAd object is reused.
-            val adSessionKey = remember(screen.deck, screen.mode, screen.sessionKey) { System.currentTimeMillis() }
-            // adIndex rotates through mock ads so the fallback never shows the same ad twice
-            val adIndex = remember(screen.deck, screen.mode, screen.sessionKey) {
-                (System.currentTimeMillis() / 1000).toInt()
-            }
-
             if (mcqsState == null) {
                 // Skeleton loading screen mimicking QuizScreen
                 Box(
@@ -1540,6 +1607,7 @@ fun MainLayout(
                         AlertDialog(
                             onDismissRequest = {
                                 showCapacityAlert = false
+                                activeTab = "Review"
                                 currentScreen = Screen.DeckSelection
                             },
                             title = { Text("Practice Complete") },
@@ -1565,6 +1633,7 @@ fun MainLayout(
                             dismissButton = {
                                 TextButton(onClick = {
                                     showCapacityAlert = false
+                                    activeTab = "Review"
                                     currentScreen = Screen.DeckSelection
                                 }) {
                                     Text("Cancel")
@@ -1586,7 +1655,10 @@ fun MainLayout(
                             ) {
                                 Text(TranslationManager.getString("no_questions_found"), color = TextPrimaryDeep, fontWeight = FontWeight.Bold)
                                 Button(
-                                    onClick = { currentScreen = Screen.DeckSelection },
+                                    onClick = {
+                                        activeTab = "Review"
+                                        currentScreen = Screen.DeckSelection
+                                    },
                                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)
                                 ) {
                                     Text(TranslationManager.getString("back"), color = Color.White)
@@ -1646,6 +1718,7 @@ fun MainLayout(
                                          OutlinedButton(
                                              onClick = {
                                                  showAbandonDialog = false
+                                                 activeTab = "Review"
                                                  currentScreen = Screen.DeckSelection
                                              },
                                              border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
@@ -1751,6 +1824,7 @@ fun MainLayout(
         is Screen.Results -> {
             BackHandler {
                 refreshState()
+                activeTab = "Review"
                 currentScreen = Screen.DeckSelection
             }
             ResultsScreen(
@@ -1763,6 +1837,7 @@ fun MainLayout(
                 },
                 onHome = {
                     refreshState()
+                    activeTab = "Review"
                     currentScreen = Screen.DeckSelection
                 },
                 onReviewMistakes = {
@@ -1780,6 +1855,7 @@ fun MainLayout(
         }
         is Screen.ReviewMistakes -> {
             BackHandler {
+                activeTab = "Review"
                 currentScreen = Screen.DeckSelection
             }
             ReviewMistakesScreen(
@@ -1787,6 +1863,7 @@ fun MainLayout(
                 answeredQuestions = screen.answeredQuestions,
                 onBack = {
                     // Go back to results
+                    activeTab = "Review"
                     currentScreen = Screen.DeckSelection
                 }
             )
@@ -1796,6 +1873,7 @@ fun MainLayout(
                 mutableStateOf<List<Mcq>?>(null)
             }
             BackHandler {
+                activeTab = "Review"
                 currentScreen = Screen.DeckSelection
             }
 
@@ -1811,6 +1889,9 @@ fun MainLayout(
                         screen.isStarredOnly -> {
                             val starredIds = repo.getAllUserMetadataOnce().filter { it.isStarred }.map { it.cardId }.toSet()
                             allCards.filter { starredIds.contains(it.id) }
+                        }
+                        screen.deck.id == -400L -> {
+                            repo.getMistakeCardsOnce()
                         }
                         screen.customDeckIds != null -> {
                             allCards.filter { screen.customDeckIds.contains(it.deckId) }
@@ -1842,9 +1923,11 @@ fun MainLayout(
                     negativePenalty = screen.negativePenalty,
                     durationMinutes = screen.durationMinutes,
                     onFinish = { scorecard ->
+                        activeTab = "Review"
                         currentScreen = Screen.DeckSelection
                     },
                     onBackPressed = {
+                        activeTab = "Review"
                         currentScreen = Screen.DeckSelection
                     }
                 )

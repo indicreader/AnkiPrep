@@ -46,8 +46,11 @@ fun ReviseTab(
     // Load decks and user metadata
     val decks by repo.observeDecks().collectAsState(initial = emptyList())
     val userMetadata by repo.observeAllUserMetadata().collectAsState(initial = emptyList())
+    val mistakeCount by produceState(initialValue = 0) {
+        value = repo.getMistakeCardsOnce().size
+    }
 
-    // Selection Modes: "single" (One Deck), "multi" (Selected Decks), "starred" (Starred Questions)
+    // Selection Modes: "single" (One Deck), "multi" (Selected Decks), "starred" (Starred Questions), "all" (All Decks)
     var selectionMode by remember { mutableStateOf("single") }
 
     // Single Deck Selection State
@@ -71,13 +74,15 @@ fun ReviseTab(
     }
 
     // Compute dynamic card count
-    val dynamicCardCount = remember(selectionMode, selectedDeck, selectedDeckIds, decks, userMetadata) {
+    val dynamicCardCount = remember(selectionMode, selectedDeck, selectedDeckIds, decks, userMetadata, mistakeCount) {
         when (selectionMode) {
             "single" -> selectedDeck?.cardCount ?: 0
             "multi" -> {
                 decks.filter { selectedDeckIds.contains(it.id) }.sumOf { it.cardCount }
             }
             "starred" -> userMetadata.count { it.isStarred }
+            "mistakes" -> mistakeCount
+            "all" -> decks.sumOf { it.cardCount }
             else -> 0
         }
     }
@@ -239,6 +244,82 @@ fun ReviseTab(
                         }
                     }
                 }
+
+                // Option C2: Mistake Bank (Wrong Answers)
+                Card(
+                    onClick = { selectionMode = "mistakes" },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (selectionMode == "mistakes") colorScheme.primaryContainer else colorScheme.surface
+                    ),
+                    border = BorderStroke(
+                        width = if (selectionMode == "mistakes") 2.dp else 1.dp,
+                        color = if (selectionMode == "mistakes") colorScheme.primary else colorScheme.outlineVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        RadioButton(
+                            selected = selectionMode == "mistakes",
+                            onClick = { selectionMode = "mistakes" }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Mistake Bank (Wrong Answers)",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (selectionMode == "mistakes") colorScheme.onPrimaryContainer else colorScheme.onSurface
+                            )
+                            Text(
+                                text = "$mistakeCount unresolved wrong question(s) across all decks",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (selectionMode == "mistakes") colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                // Option D: All Decks
+                Card(
+                    onClick = { selectionMode = "all" },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (selectionMode == "all") colorScheme.primaryContainer else colorScheme.surface
+                    ),
+                    border = BorderStroke(
+                        width = if (selectionMode == "all") 2.dp else 1.dp,
+                        color = if (selectionMode == "all") colorScheme.primary else colorScheme.outlineVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        RadioButton(
+                            selected = selectionMode == "all",
+                            onClick = { selectionMode = "all" }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "All Decks",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (selectionMode == "all") colorScheme.onPrimaryContainer else colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Include all decks without manual selection",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (selectionMode == "all") colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(4.dp))
@@ -363,7 +444,7 @@ fun ReviseTab(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
                     McqSessionMode.PRACTICE to Triple("Practice Mode", "Immediate feedback with detailed answers and hints", Icons.Outlined.Quiz),
-                    McqSessionMode.RATED_PRIORITY to Triple("Priority Read Mode", "Focuses on weak & difficult questions first, then unrated cards", Icons.Filled.Star),
+                    McqSessionMode.RATED_PRIORITY to Triple("Priority Read Mode", "Shows only star-rated questions (5★ down to 1★)", Icons.Filled.Star),
                     McqSessionMode.TEST to Triple("Mock Test Mode", "Timed exam simulation with customizable negative marking", Icons.Outlined.LibraryBooks),
                     McqSessionMode.REVISION to Triple("Smart Revision (FSRS)", "Follow Spaced Repetition scheduling algorithm", Icons.Outlined.LibraryBooks)
                 ).forEach { (mode, info) ->
@@ -393,6 +474,116 @@ fun ReviseTab(
                             }
                             if (isSelected) {
                                 Icon(Icons.Default.Check, contentDescription = "Active", tint = colorScheme.secondary, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                // Deck scope selector for Priority Read Mode
+                if (studyMode == McqSessionMode.RATED_PRIORITY) {
+                    val isSelectDecksScope = selectionMode == "single" || selectionMode == "multi"
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                        border = BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.4f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Priority Read Deck Scope",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Choose specific deck(s) or run across all decks automatically:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+
+                            Card(
+                                onClick = {
+                                    if (!isSelectDecksScope) {
+                                        selectionMode = "single"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isSelectDecksScope) colorScheme.primaryContainer else colorScheme.surface
+                                ),
+                                border = BorderStroke(
+                                    width = if (isSelectDecksScope) 1.5.dp else 1.dp,
+                                    color = if (isSelectDecksScope) colorScheme.primary else colorScheme.outlineVariant
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = isSelectDecksScope,
+                                        onClick = {
+                                            if (!isSelectDecksScope) {
+                                                selectionMode = "single"
+                                            }
+                                        }
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Select Deck(s)",
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (isSelectDecksScope) colorScheme.onPrimaryContainer else colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Choose a specific deck or multiple decks",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isSelectDecksScope) colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            Card(
+                                onClick = { selectionMode = "all" },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (selectionMode == "all") colorScheme.primaryContainer else colorScheme.surface
+                                ),
+                                border = BorderStroke(
+                                    width = if (selectionMode == "all") 1.5.dp else 1.dp,
+                                    color = if (selectionMode == "all") colorScheme.primary else colorScheme.outlineVariant
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = selectionMode == "all",
+                                        onClick = { selectionMode = "all" }
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "All Decks (No Selection Needed)",
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (selectionMode == "all") colorScheme.onPrimaryContainer else colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Runs Priority Read Mode across all decks automatically",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (selectionMode == "all") colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -536,6 +727,8 @@ fun ReviseTab(
                             val finalDeckIds = when (selectionMode) {
                                 "single" -> listOfNotNull(selectedDeck?.id)
                                 "multi" -> selectedDeckIds.toList()
+                                "mistakes" -> listOf(-400L)
+                                "all" -> decks.map { it.id }
                                 else -> emptyList() // "starred" is global
                             }
                             if (studyMode == McqSessionMode.TEST) {
@@ -550,7 +743,7 @@ fun ReviseTab(
                                 onStartSession(finalDeckIds, selectionMode == "starred", studyMode)
                             }
                         },
-                        enabled = dynamicCardCount > 0,
+                        enabled = dynamicCardCount > 0 || (selectionMode == "all" && decks.isNotEmpty()),
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colorScheme.primary,

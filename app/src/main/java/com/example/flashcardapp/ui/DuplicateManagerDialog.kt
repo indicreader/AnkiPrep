@@ -40,6 +40,7 @@ fun DuplicateManagerDialog(
 
     var isLoading by remember { mutableStateOf(true) }
     var isProcessing by remember { mutableStateOf(false) }
+    var mergeProgressText by remember { mutableStateOf<String?>(null) }
     var groups by remember { mutableStateOf<List<DuplicateGroup>>(emptyList()) }
 
     // Per-group chosen keepCardId and marked-for-delete IDs
@@ -61,10 +62,17 @@ fun DuplicateManagerDialog(
     fun rescan() {
         scope.launch {
             isLoading = true
-            val scanned = CrossDeckDuplicateManager.scanDuplicates(appDb)
-            groups = scanned
-            initializeSelections(scanned)
-            isLoading = false
+            try {
+                val scanned = CrossDeckDuplicateManager.scanDuplicates(appDb)
+                groups = scanned
+                initializeSelections(scanned)
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Scan failed: ${e.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                isLoading = false
+            }
         }
     }
 
@@ -140,6 +148,20 @@ fun DuplicateManagerDialog(
                     }
                 } else {
                     // Top action bar: Merge All
+                    if (mergeProgressText != null) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = mergeProgressText ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
@@ -149,21 +171,42 @@ fun DuplicateManagerDialog(
                             onClick = {
                                 scope.launch {
                                     isProcessing = true
-                                    val updatedGroups = groups.map { g ->
-                                        val keepId = keepByGroup[g.normalizedKey] ?: g.suggestedKeepCardId
-                                        g.copy(suggestedKeepCardId = keepId)
+                                    mergeProgressText = "Merging 0 / ${groups.size} groups..."
+                                    try {
+                                        val updatedGroups = groups.map { g ->
+                                            val keepId = keepByGroup[g.normalizedKey] ?: g.suggestedKeepCardId
+                                            g.copy(suggestedKeepCardId = keepId)
+                                        }
+                                        val removed = CrossDeckDuplicateManager.mergeAllDuplicateGroups(
+                                            appDb = appDb,
+                                            groups = updatedGroups,
+                                            onProgress = { done, total ->
+                                                withContext(Dispatchers.Main) {
+                                                    mergeProgressText = "Merging $done / $total groups..."
+                                                }
+                                            }
+                                        )
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(
+                                                context,
+                                                "Merged all groups ($removed duplicate(s) removed)",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        onCompleted()
+                                        rescan()
+                                    } catch (e: Exception) {
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(
+                                                context,
+                                                "Merge failed: ${e.message ?: "Unknown error"}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    } finally {
+                                        mergeProgressText = null
+                                        isProcessing = false
                                     }
-                                    val removed = CrossDeckDuplicateManager.mergeAllDuplicateGroups(appDb, updatedGroups)
-                                    withContext(Dispatchers.Main) {
-                                        Toast.makeText(
-                                            context,
-                                            "Merged all groups ($removed duplicate(s) removed)",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                    onCompleted()
-                                    isProcessing = false
-                                    rescan()
                                 }
                             },
                             shape = RoundedCornerShape(12.dp)
@@ -292,17 +335,28 @@ fun DuplicateManagerDialog(
                                             onClick = {
                                                 scope.launch {
                                                     isProcessing = true
-                                                    val removed = CrossDeckDuplicateManager.deleteDuplicateCards(appDb, marked.toList())
-                                                    withContext(Dispatchers.Main) {
-                                                        Toast.makeText(
-                                                            context,
-                                                            "Deleted $removed marked copy(ies)",
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
+                                                    try {
+                                                        val removed = CrossDeckDuplicateManager.deleteDuplicateCards(appDb, marked.toList())
+                                                        withContext(Dispatchers.Main) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "Deleted $removed marked copy(ies)",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                        onCompleted()
+                                                        rescan()
+                                                    } catch (e: Exception) {
+                                                        withContext(Dispatchers.Main) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "Delete failed: ${e.message ?: "Unknown error"}",
+                                                                Toast.LENGTH_LONG
+                                                            ).show()
+                                                        }
+                                                    } finally {
+                                                        isProcessing = false
                                                     }
-                                                    onCompleted()
-                                                    isProcessing = false
-                                                    rescan()
                                                 }
                                             },
                                             colors = ButtonDefaults.outlinedButtonColors(
@@ -320,22 +374,33 @@ fun DuplicateManagerDialog(
                                             onClick = {
                                                 scope.launch {
                                                     isProcessing = true
-                                                    val removed = CrossDeckDuplicateManager.mergeDuplicateGroup(
-                                                        appDb = appDb,
-                                                        keepCardId = keepId,
-                                                        deleteCardIds = marked.toList(),
-                                                        mergeMetadata = true
-                                                    )
-                                                    withContext(Dispatchers.Main) {
-                                                        Toast.makeText(
-                                                            context,
-                                                            "Merged group ($removed copy(ies) combined)",
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
+                                                    try {
+                                                        val removed = CrossDeckDuplicateManager.mergeDuplicateGroup(
+                                                            appDb = appDb,
+                                                            keepCardId = keepId,
+                                                            deleteCardIds = marked.toList(),
+                                                            mergeMetadata = true
+                                                        )
+                                                        withContext(Dispatchers.Main) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "Merged group ($removed copy(ies) combined)",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                        onCompleted()
+                                                        rescan()
+                                                    } catch (e: Exception) {
+                                                        withContext(Dispatchers.Main) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "Merge failed: ${e.message ?: "Unknown error"}",
+                                                                Toast.LENGTH_LONG
+                                                            ).show()
+                                                        }
+                                                    } finally {
+                                                        isProcessing = false
                                                     }
-                                                    onCompleted()
-                                                    isProcessing = false
-                                                    rescan()
                                                 }
                                             },
                                             shape = RoundedCornerShape(10.dp)

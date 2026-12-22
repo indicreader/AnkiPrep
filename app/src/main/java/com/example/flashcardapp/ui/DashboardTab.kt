@@ -86,6 +86,26 @@ fun DashboardTab(
     }
 
     val settingsRepo = remember { com.example.flashcardapp.data.SettingsRepository.getInstance(context) }
+    var showHomeNextSessionCard by remember { mutableStateOf(settingsRepo.showHomeNextSessionCard) }
+    var showHomeDailyGoal by remember { mutableStateOf(settingsRepo.showHomeDailyGoal) }
+    var dailyQuestionGoal by remember { mutableIntStateOf(settingsRepo.dailyQuestionGoal) }
+    var totalDueCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(sessionRecords, decks) {
+        totalDueCount = com.example.flashcardapp.data.AnkiDataRepository.getInstance(context).getTotalDueCount()
+    }
+    DisposableEffect(settingsRepo) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            when (key) {
+                "show_home_next_session_card" -> showHomeNextSessionCard = settingsRepo.showHomeNextSessionCard
+                "show_home_daily_goal" -> showHomeDailyGoal = settingsRepo.showHomeDailyGoal
+                "daily_question_goal" -> dailyQuestionGoal = settingsRepo.dailyQuestionGoal
+            }
+        }
+        settingsRepo.registerOnSharedPreferenceChangeListener(listener)
+        onDispose {
+            settingsRepo.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+    }
     val customOrder = remember { settingsRepo.getDeckOrderList() }
     val sortedDecks = remember(decks, customOrder) {
         val orderMap = customOrder.withIndex().associate { it.value to it.index }
@@ -305,6 +325,66 @@ fun DashboardTab(
 
             Spacer(Modifier.height(16.dp))
 
+            if (showHomeDailyGoal) {
+                val todayStartMillis = remember {
+                    java.util.Calendar.getInstance().apply {
+                        set(java.util.Calendar.HOUR_OF_DAY, 0)
+                        set(java.util.Calendar.MINUTE, 0)
+                        set(java.util.Calendar.SECOND, 0)
+                        set(java.util.Calendar.MILLISECOND, 0)
+                    }.timeInMillis
+                }
+                val todaySolved = remember(sessionRecords, todayStartMillis) {
+                    sessionRecords.filter { it.timestamp >= todayStartMillis }.sumOf { it.totalQuestions }
+                }
+                val goalProgress = (todaySolved.toFloat() / dailyQuestionGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Daily Study Goal",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "$todaySolved / $dailyQuestionGoal Qs",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { goalProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                        Text(
+                            text = if (totalDueCount > 0) "$totalDueCount FSRS review(s) due across your decks"
+                            else "All scheduled FSRS reviews caught up!",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+            }
+
             // ── 365-Day Study Activity Heatmap ─────────────────────────────────────
             val activityMap = remember(sessionRecords) {
                 val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
@@ -324,7 +404,7 @@ fun DashboardTab(
             Spacer(Modifier.height(20.dp))
 
             // ── Next Session dark card ────────────────────────────────────────────
-            if (nextDeck != null) {
+            if (showHomeNextSessionCard && nextDeck != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

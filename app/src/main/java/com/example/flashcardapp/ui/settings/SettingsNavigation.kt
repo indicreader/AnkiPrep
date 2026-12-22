@@ -83,7 +83,7 @@ enum class SettingsSubCategory(
     ),
     THEME_STUDIO(
         SettingsCategory.APPEARANCE,
-        "Exam Simulation & Theme Studio",
+        "Themes & Exam Simulation",
         "TCS iON, NTA Console, live preview & custom palette builder",
         Icons.Outlined.Palette
     ),
@@ -98,6 +98,12 @@ enum class SettingsSubCategory(
         "Typography & Font Sizing",
         "Atkinson Hyperlegible, custom OTF/TTF fonts, and text scaling",
         Icons.Outlined.TextFields
+    ),
+    HOME_SCREEN(
+        SettingsCategory.APPEARANCE,
+        "Home Screen Layout",
+        "Configure cards and widgets shown on the Home tab",
+        Icons.Outlined.Home
     ),
 
     // Study Preferences

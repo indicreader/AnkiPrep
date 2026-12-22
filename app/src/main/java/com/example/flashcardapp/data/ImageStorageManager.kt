@@ -140,8 +140,13 @@ object ImageStorageManager {
                 if (file.exists() && file.isFile && file.length() > 0) file else null
             }
             else -> {
-                val file = File(context.filesDir, trimmed)
-                if (file.exists() && file.isFile && file.length() > 0) file else null
+                val baseName = File(trimmed).name
+                val candidates = listOf(
+                    File(context.filesDir, trimmed),
+                    File(context.filesDir, "images/$baseName"),
+                    File(context.filesDir, "$IMAGES_DIR/$baseName")
+                )
+                candidates.firstOrNull { it.exists() && it.isFile && it.length() > 0 }
             }
         }
     }

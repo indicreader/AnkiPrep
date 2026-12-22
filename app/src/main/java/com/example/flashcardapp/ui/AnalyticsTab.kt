@@ -172,39 +172,6 @@ fun AnalyticsTab(
         result.toList()
     }
 
-    val subjectStrengths = remember(sessionRecords) {
-        if (sessionRecords.isEmpty()) {
-            listOf("Polity" to 0.75f, "Geography" to 0.65f, "History" to 0.55f, "Economy" to 0.45f, "Ethics" to 0.80f, "Aptitude" to 0.60f)
-        } else {
-            val deckCorrect = mutableMapOf<String, Int>()
-            val deckTotal = mutableMapOf<String, Int>()
-            sessionRecords.forEach { record ->
-                deckCorrect[record.deckName] = (deckCorrect[record.deckName] ?: 0) + record.score
-                deckTotal[record.deckName] = (deckTotal[record.deckName] ?: 0) + record.totalQuestions
-            }
-            val list = mutableListOf<Pair<String, Float>>()
-            deckTotal.forEach { (name, total) ->
-                if (total > 0) {
-                    val correct = deckCorrect[name] ?: 0
-                    val acc = correct.toFloat() / total.toFloat()
-                    list.add(name.split("::").last() to acc)
-                }
-            }
-            if (list.size < 3) {
-                val defaultPadding = listOf("Polity", "Geography", "History", "Economy", "Ethics", "Aptitude")
-                var padIdx = 0
-                while (list.size < 5) {
-                    val padName = defaultPadding[padIdx % defaultPadding.size]
-                    if (list.none { it.first == padName }) {
-                        list.add(padName to 0.5f)
-                    }
-                    padIdx++
-                }
-            }
-            list.take(6)
-        }
-    }
-
     val accomplishments = remember(sessionRecords, streakInfo.currentStreak) {
         val list = mutableListOf<Triple<androidx.compose.ui.graphics.vector.ImageVector, String, String>>()
         if (streakInfo.currentStreak > 0) {
@@ -219,10 +186,6 @@ fun AnalyticsTab(
             if (totalQuestions >= 100) {
                 list.add(Triple(Icons.Outlined.Bolt, "Century Solver", "Answered more than 100 custom deck questions."))
             }
-        }
-        if (list.size < 2) {
-            list.add(Triple(Icons.Outlined.EmojiEvents, "Getting Started", "Practice your first quiz to unlock accomplishments."))
-            list.add(Triple(Icons.Outlined.Bolt, "Quick Learner", "Complete a session in under 10 minutes to earn Speed Demon."))
         }
         list.take(2)
     }
@@ -395,6 +358,51 @@ fun AnalyticsTab(
                         value = String.format("%.1fh", totalTimeHours),
                         label = com.example.flashcardapp.data.TranslationManager.getString("time_taken").uppercase(),
                         iconTint = Color(0xFF9C27B0)
+                    )
+                }
+            }
+
+            // ── Exam Speed & Pacing ───────────────────────────────────────────
+            val totalDurationSec = remember(sessionRecords) { sessionRecords.sumOf { it.timeTakenSeconds } }
+            val avgSecPerQuestion = if (totalSolved > 0) totalDurationSec.toFloat() / totalSolved else 0f
+            val validPaces = remember(sessionRecords) {
+                sessionRecords.filter { it.totalQuestions > 0 && it.timeTakenSeconds > 0 }
+                    .map { it.timeTakenSeconds.toFloat() / it.totalQuestions }
+            }
+            val fastestPace = validPaces.minOrNull() ?: 0f
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Exam Speed & Pacing",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (validPaces.isNotEmpty()) String.format("Fastest session: %.1fs / question", fastestPace)
+                            else "Complete timed sessions to track question pacing",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = if (totalSolved > 0) String.format("%.1fs/Q", avgSecPerQuestion) else "--",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

@@ -280,6 +280,10 @@ class SettingsRepository private constructor(context: Context) {
         get() = prefs.getBoolean("keep_screen_awake_during_quiz", true)
         set(value) = prefs.edit().putBoolean("keep_screen_awake_during_quiz", value).apply()
 
+    var focusModeEnabled: Boolean
+        get() = prefs.getBoolean("focus_mode_enabled", false)
+        set(value) = prefs.edit().putBoolean("focus_mode_enabled", value).apply()
+
     var whiteboardAutoClearOnNext: Boolean
         get() = prefs.getBoolean("whiteboard_auto_clear_on_next", true)
         set(value) = prefs.edit().putBoolean("whiteboard_auto_clear_on_next", value).apply()
@@ -352,6 +356,30 @@ class SettingsRepository private constructor(context: Context) {
     var defaultAlgorithm: String
         get() = prefs.getString("default_algorithm", "FSRS") ?: "FSRS"
         set(value) = prefs.edit().putString("default_algorithm", value).apply()
+
+    var showHomeNextSessionCard: Boolean
+        get() = prefs.getBoolean("show_home_next_session_card", false)
+        set(value) = prefs.edit().putBoolean("show_home_next_session_card", value).apply()
+
+    var showHomeDailyGoal: Boolean
+        get() = prefs.getBoolean("show_home_daily_goal", true)
+        set(value) = prefs.edit().putBoolean("show_home_daily_goal", value).apply()
+
+    var dailyQuestionGoal: Int
+        get() = prefs.getInt("daily_question_goal", 50).coerceAtLeast(10)
+        set(value) = prefs.edit().putInt("daily_question_goal", value.coerceAtLeast(10)).apply()
+
+    var aiProvider: String
+        get() = prefs.getString("ai_provider", "GEMINI") ?: "GEMINI"
+        set(value) = prefs.edit().putString("ai_provider", value).apply()
+
+    var aiApiKey: String
+        get() = prefs.getString("ai_api_key", "") ?: ""
+        set(value) = prefs.edit().putString("ai_api_key", value.trim()).apply()
+
+    var aiModelName: String
+        get() = prefs.getString("ai_model_name", "gemini-2.5-flash") ?: "gemini-2.5-flash"
+        set(value) = prefs.edit().putString("ai_model_name", value.trim().ifEmpty { "gemini-2.5-flash" }).apply()
 
     fun getDeckOrderList(): List<Long> {
         val json = prefs.getString("deck_order_json", "[]") ?: "[]"

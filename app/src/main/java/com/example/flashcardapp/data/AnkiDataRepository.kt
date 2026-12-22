@@ -1671,6 +1671,24 @@ class AnkiDataRepository(
             groups = groups
         )
     }
+
+    // ========================================================================
+    // Mistake Bank, Global Question Search & Daily Due Queue
+    // ========================================================================
+
+    suspend fun searchCards(query: String): List<CardEntity> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        applyOverrides(cardDao.searchCards(trimmed))
+    }
+
+    suspend fun getMistakeCardsOnce(): List<CardEntity> = withContext(Dispatchers.IO) {
+        applyOverrides(cardDao.getMistakeCardsOnce())
+    }
+
+    suspend fun getTotalDueCount(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
+        cardStateDao.getTotalDueCount(nowMillis)
+    }
 }
 
 /**

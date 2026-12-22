@@ -176,6 +176,20 @@ fun StudyPreferencesSubCategoryScreen(
                             },
                             icon = Icons.Outlined.ScreenLockPortrait
                         )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                        var focusModeEnabled by remember { mutableStateOf(repository.focusModeEnabled) }
+                        SettingToggleItem(
+                            title = "Focus Mode (Full-Screen)",
+                            description = "Hides Android status and navigation bars while the app is open (swipe edge to peek)",
+                            checked = focusModeEnabled,
+                            onCheckedChange = {
+                                focusModeEnabled = it
+                                repository.focusModeEnabled = it
+                            },
+                            icon = Icons.Outlined.Fullscreen
+                        )
                     }
                 }
             }

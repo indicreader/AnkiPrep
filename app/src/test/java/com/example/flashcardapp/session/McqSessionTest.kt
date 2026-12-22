@@ -64,19 +64,22 @@ class McqSessionTest {
         assertEquals(3, state.questions.size)
 
         // Select answers and navigate
-        state = manager.selectOption(optionIndex = 2, timeTakenMs = 1500L) // Q1: Correct (index 2)
+        val q0Correct = state.questions[0].correctIndex
+        state = manager.selectOption(optionIndex = q0Correct, timeTakenMs = 1500L) // Q1: Correct
         assertEquals(1, state.score)
         state = manager.nextQuestion()
         assertFalse(state.isFinished)
         assertEquals(1, state.currentQuestionIndex)
 
-        state = manager.selectOption(optionIndex = 0, timeTakenMs = 2000L) // Q2: Incorrect (selected 0, correct 1)
+        val q1Wrong = (state.questions[1].correctIndex + 1) % 4
+        state = manager.selectOption(optionIndex = q1Wrong, timeTakenMs = 2000L) // Q2: Incorrect
         assertEquals(1, state.score)
         state = manager.nextQuestion()
         assertFalse(state.isFinished)
         assertEquals(2, state.currentQuestionIndex)
 
-        state = manager.selectOption(optionIndex = 2, timeTakenMs = 1800L) // Q3: Correct (index 2)
+        val q2Correct = state.questions[2].correctIndex
+        state = manager.selectOption(optionIndex = q2Correct, timeTakenMs = 1800L) // Q3: Correct
         assertEquals(2, state.score)
         state = manager.nextQuestion() // This should auto-finish practice session
         assertTrue(state.isFinished)
@@ -106,10 +109,13 @@ class McqSessionTest {
     @Test
     fun `answers and statistics are recorded correctly in test mode`() {
         val manager = McqSessionManager(McqSessionMode.TEST, dummyMcqs)
+        val initial = manager.getCurrentState()
+        val q0Correct = initial.questions[0].correctIndex
+        val q1Correct = initial.questions[1].correctIndex
 
-        manager.selectOption(optionIndex = 2, timeTakenMs = 1200L) // Q1: Correct (temporary)
+        manager.selectOption(optionIndex = q0Correct, timeTakenMs = 1200L) // Q1: Correct (temporary)
         manager.nextQuestion()
-        manager.selectOption(optionIndex = 1, timeTakenMs = 800L)  // Q2: Correct (temporary)
+        manager.selectOption(optionIndex = q1Correct, timeTakenMs = 800L)  // Q2: Correct (temporary)
 
         var state = manager.getCurrentState()
         // No answers locked yet
@@ -123,14 +129,14 @@ class McqSessionTest {
         assertEquals(3, state.answeredQuestions.size)
 
         val firstRecord = state.answeredQuestions[0]
-        assertEquals(dummyMcqs[0], firstRecord.question)
-        assertEquals(2, firstRecord.selectedOptionIndex)
+        assertEquals(initial.questions[0], firstRecord.question)
+        assertEquals(q0Correct, firstRecord.selectedOptionIndex)
         assertTrue(firstRecord.isCorrect)
         assertEquals(1200L, firstRecord.timeTakenMs)
 
         val secondRecord = state.answeredQuestions[1]
-        assertEquals(dummyMcqs[1], secondRecord.question)
-        assertEquals(1, secondRecord.selectedOptionIndex)
+        assertEquals(initial.questions[1], secondRecord.question)
+        assertEquals(q1Correct, secondRecord.selectedOptionIndex)
         assertTrue(secondRecord.isCorrect)
         assertEquals(800L, secondRecord.timeTakenMs)
     }
@@ -141,32 +147,35 @@ class McqSessionTest {
     @Test
     fun `progression is sequential and previous navigation works`() {
         val manager = McqSessionManager(McqSessionMode.TEST, dummyMcqs)
+        val initial = manager.getCurrentState()
+        val q0Correct = initial.questions[0].correctIndex
+        val q0Wrong = (q0Correct + 1) % 4
 
         // Initial question
-        assertEquals(dummyMcqs[0], manager.getCurrentState().currentQuestion)
+        assertEquals(initial.questions[0], manager.getCurrentState().currentQuestion)
 
         // Select and next
-        manager.selectOption(optionIndex = 2, timeTakenMs = 1000L)
+        manager.selectOption(optionIndex = q0Correct, timeTakenMs = 1000L)
         manager.nextQuestion()
-        assertEquals(dummyMcqs[1], manager.getCurrentState().currentQuestion)
+        assertEquals(initial.questions[1], manager.getCurrentState().currentQuestion)
 
         // Navigate back to previous question to review/change selection
         manager.previousQuestion()
-        assertEquals(dummyMcqs[0], manager.getCurrentState().currentQuestion)
-        assertEquals(2, manager.getCurrentState().getSelectionForIndex(0))
+        assertEquals(initial.questions[0], manager.getCurrentState().currentQuestion)
+        assertEquals(q0Correct, manager.getCurrentState().getSelectionForIndex(0))
 
         // Change selection
-        manager.selectOption(optionIndex = 3, timeTakenMs = 500L) // change to Rome
-        assertEquals(3, manager.getCurrentState().getSelectionForIndex(0))
+        manager.selectOption(optionIndex = q0Wrong, timeTakenMs = 500L)
+        assertEquals(q0Wrong, manager.getCurrentState().getSelectionForIndex(0))
 
         // Navigate forward again
         manager.nextQuestion()
-        assertEquals(dummyMcqs[1], manager.getCurrentState().currentQuestion)
+        assertEquals(initial.questions[1], manager.getCurrentState().currentQuestion)
 
         // Finish session
         val state = manager.finishSession()
         assertTrue(state.isFinished)
-        assertEquals(3, state.selections[0]) // Final recorded selection is 3 (Incorrect)
+        assertEquals(q0Wrong, state.selections[0]) // Final recorded selection is incorrect
     }
 
     @Test

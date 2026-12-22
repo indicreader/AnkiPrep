@@ -70,10 +70,11 @@ fun DeckSelectionScreen(
     onStartCombinedTest: (List<String>, List<String>) -> Unit = { _, _ -> },
     onStartMockExam: (AnkiDeck, com.example.flashcardapp.mock.ExamPreset) -> Unit = { _, _ -> },
     onOpenPlugins: () -> Unit = {},
-    onOpenCurrentAffairs: () -> Unit = {}
+    onOpenCurrentAffairs: () -> Unit = {},
+    activeTab: String = "Dashboard",
+    onTabChange: (String) -> Unit = {}
 ) {
     val currentLanguage by com.example.flashcardapp.data.TranslationManager.currentLanguage.collectAsState()
-    var activeTab by remember { mutableStateOf("Dashboard") }
 
     Scaffold(
         bottomBar = {
@@ -135,7 +136,7 @@ fun DeckSelectionScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clickable { activeTab = key }
+                                .clickable { onTabChange(key) }
                                 .padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
@@ -185,10 +186,10 @@ fun DeckSelectionScreen(
                     cardCount = cardCount,
                     sessionRecords = sessionRecords,
                     onSelectDeck = onSelectDeck,
-                    onManageDeckClicked = { activeTab = "Review" },
-                    onSettingsClicked = { activeTab = "Settings" },
+                    onManageDeckClicked = { onTabChange("Review") },
+                    onSettingsClicked = { onTabChange("Settings") },
                     onProfileClicked = onProfileClicked,
-                    onAnalyticsClicked = { activeTab = "Analytics" },
+                    onAnalyticsClicked = { onTabChange("Analytics") },
                     isDarkMode = isDarkMode,
                     onDarkModeToggle = onDarkModeToggle
                 )

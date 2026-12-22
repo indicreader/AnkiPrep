@@ -389,6 +389,9 @@ object CsvImporter {
         var front = ""
         var back = ""
         var tagsJson = "[]"
+        var frontImage: String? = null
+        var backImage: String? = null
+        var explanationImage: String? = null
 
         if (activeColumnMapping != null && activeColumnMapping.isNotEmpty()) {
             var question = ""
@@ -422,6 +425,9 @@ object CsvImporter {
                         "OPTION_C" -> { optC = cellValue; optionsList.add(cellValue) }
                         "OPTION_D" -> { optD = cellValue; optionsList.add(cellValue) }
                         "OPTION" -> optionsList.add(cellValue)
+                        "FRONT_IMAGE" -> frontImage = cellValue
+                        "BACK_IMAGE" -> backImage = cellValue
+                        "EXPLANATION_IMAGE" -> explanationImage = cellValue
                     }
                 }
             }
@@ -555,6 +561,11 @@ object CsvImporter {
             tags = tagsJson
         )
 
+        val resolvedFrontImage = frontImage?.takeIf { it.isNotBlank() }
+            ?: ImageStorageManager.extractEmbeddedImageSources(front).firstOrNull()
+        val resolvedBackImage = backImage?.takeIf { it.isNotBlank() }
+            ?: ImageStorageManager.extractEmbeddedImageSources(back).firstOrNull()
+
         return CardEntity(
             id = cardId,
             noteId = cardId,
@@ -565,6 +576,9 @@ object CsvImporter {
             tags = tagsJson,
             deckHierarchy = deckName,
             lastSyncTimestamp = timestamp,
+            frontImage = resolvedFrontImage,
+            backImage = resolvedBackImage,
+            explanationImage = explanationImage?.takeIf { it.isNotBlank() },
             repeatCount = repeatCount
         )
     }
@@ -606,6 +620,9 @@ object CsvImporter {
             "correct_option", "correct_opt", "correct_answer", "correct", "key",
             "topic", "subtopic", "sub_topic", "sub-topic", "category",
             "ques", "ans", "fact", "liner ques", "one-liner", "detail", "sol", "solution",
+            "image", "img", "front_image", "frontimage", "question_image", "q_image", "diagram", "figure", "media",
+            "back_image", "backimage", "answer_image", "a_image",
+            "explanation_image", "explanationimage", "explain_image", "sol_image", "solution_image",
             "id", "type"
         )
         val firstCell = row.getOrNull(0)?.trim()?.lowercase() ?: return false
@@ -631,6 +648,9 @@ object CsvImporter {
                 clean in setOf("option_b", "opt_b", "option 2", "opt 2", "choice_b") -> map[index] = "OPTION_B"
                 clean in setOf("option_c", "opt_c", "option 3", "opt 3", "choice_c") -> map[index] = "OPTION_C"
                 clean in setOf("option_d", "opt_d", "option 4", "opt 4", "choice_d") -> map[index] = "OPTION_D"
+                clean in setOf("image", "img", "front_image", "frontimage", "question_image", "q_image", "diagram", "figure", "media") -> map[index] = "FRONT_IMAGE"
+                clean in setOf("back_image", "backimage", "answer_image", "a_image") -> map[index] = "BACK_IMAGE"
+                clean in setOf("explanation_image", "explanationimage", "explain_image", "sol_image", "solution_image") -> map[index] = "EXPLANATION_IMAGE"
                 clean.startsWith("option") || clean.startsWith("opt") || clean in setOf("a", "b", "c", "d", "choice", "distractor") -> map[index] = "OPTION"
             }
         }
@@ -742,6 +762,9 @@ internal class CsvDeduplicationTracker(
                     val updated = existing.copy(
                         back = candidate.back,
                         tags = candidate.tags,
+                        frontImage = candidate.frontImage ?: existing.frontImage,
+                        backImage = candidate.backImage ?: existing.backImage,
+                        explanationImage = candidate.explanationImage ?: existing.explanationImage,
                         repeatCount = maxOf(existing.repeatCount, candidate.repeatCount) + 1,
                         lastSyncTimestamp = timestamp
                     )
@@ -791,8 +814,26 @@ internal class CsvDeduplicationTracker(
     }
 
     companion object {
+        private val HTML_TAG_REGEX = Regex("<[^>]+>")
+        private val MD_IMAGE_REGEX = Regex("!\\[.*?\\]\\(.*?\\)")
+        private val LEADING_BRACKET_PREFIX_REGEX = Regex("^\\s*(\\[[^\\]]+\\]\\s*)+")
+        private val LEADING_Q_NUM_REGEX = Regex("^\\s*(?:q(?:uestion)?\\.?\\s*)?\\d+[.)\\]:\\-]+\\s*", RegexOption.IGNORE_CASE)
+        private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{Nd}]+")
+
         fun normalizeQuestionKey(front: String): String {
-            return front.trim().replace(Regex("\\s+"), " ").lowercase()
+            var cleaned = front
+                .replace(MD_IMAGE_REGEX, " ")
+                .replace(HTML_TAG_REGEX, " ")
+                .trim()
+            cleaned = cleaned.replace(LEADING_BRACKET_PREFIX_REGEX, "")
+            cleaned = cleaned.replace(LEADING_Q_NUM_REGEX, "")
+            val normalized = cleaned
+                .lowercase()
+                .replace(NON_ALNUM_REGEX, " ")
+                .trim()
+            return normalized.ifEmpty {
+                front.trim().replace(Regex("\\s+"), " ").lowercase()
+            }
         }
     }
 }

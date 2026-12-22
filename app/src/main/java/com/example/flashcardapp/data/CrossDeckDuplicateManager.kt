@@ -97,61 +97,81 @@ object CrossDeckDuplicateManager {
 
         var deletedCount = 0
         appDb.withTransaction {
-            val cardDao = appDb.cardDao()
-            val keptCard = cardDao.getCardById(keepCardId) ?: return@withTransaction
-            val deleteCards = idsToDelete.mapNotNull { cardDao.getCardById(it) }
-            if (deleteCards.isEmpty()) return@withTransaction
-
-            val affectedDeckIds = (listOf(keptCard.deckId) + deleteCards.map { it.deckId }).toSet()
-
-            if (mergeMetadata) {
-                val combinedRepeat = (keptCard.repeatCount + deleteCards.sumOf { it.repeatCount.coerceAtLeast(1) })
-                    .coerceAtLeast(1)
-                val mergedTags = mergeTagsJson(
-                    listOf(keptCard.tags) + deleteCards.map { it.tags }
-                )
-                cardDao.updateCard(
-                    keptCard.copy(
-                        repeatCount = combinedRepeat,
-                        tags = mergedTags,
-                        lastSyncTimestamp = System.currentTimeMillis()
-                    )
-                )
-
-                val metaDao = appDb.cardUserMetadataDao()
-                val keptMeta = metaDao.getMetadataForCard(keepCardId)
-                val allMeta = listOfNotNull(keptMeta) + deleteCards.mapNotNull { metaDao.getMetadataForCard(it.id) }
-                if (allMeta.isNotEmpty()) {
-                    val mergedStarred = allMeta.any { it.isStarred }
-                    val mergedRating = allMeta.maxOf { it.rating }
-                    metaDao.upsertMetadata(
-                        (keptMeta ?: CardUserMetadataEntity(cardId = keepCardId)).copy(
-                            isStarred = mergedStarred,
-                            rating = mergedRating
-                        )
-                    )
-                }
-
-                val stateDao = appDb.cardStateDao()
-                val keptState = stateDao.getCardState(keepCardId)
-                if (keptState == null || (keptState.state == 0 && keptState.reviewCount == 0)) {
-                    val bestState = deleteCards.mapNotNull { stateDao.getCardState(it.id) }
-                        .maxByOrNull { it.reviewCount }
-                    if (bestState != null && (bestState.state > 0 || bestState.reviewCount > 0)) {
-                        stateDao.upsertState(bestState.copy(cardId = keepCardId))
-                    }
-                }
+            val affectedDeckIds = mutableSetOf<Long>()
+            deletedCount = mergeGroupInTransaction(
+                appDb = appDb,
+                keepCardId = keepCardId,
+                idsToDelete = idsToDelete,
+                mergeMetadata = mergeMetadata,
+                affectedDeckIds = affectedDeckIds
+            )
+            if (affectedDeckIds.isNotEmpty()) {
+                recalculateDeckCounts(appDb, affectedDeckIds)
             }
-
-            deleteCards.forEach { dup ->
-                cardDao.deleteCard(dup.id)
-                appDb.cardUserMetadataDao().deleteMetadata(dup.id)
-                deletedCount++
-            }
-
-            recalculateDeckCounts(appDb, affectedDeckIds)
         }
         deletedCount
+    }
+
+    private suspend fun mergeGroupInTransaction(
+        appDb: AppDatabase,
+        keepCardId: Long,
+        idsToDelete: List<Long>,
+        mergeMetadata: Boolean,
+        affectedDeckIds: MutableSet<Long>
+    ): Int {
+        val cardDao = appDb.cardDao()
+        val keptCard = cardDao.getCardById(keepCardId) ?: return 0
+        val deleteCards = idsToDelete.mapNotNull { cardDao.getCardById(it) }
+        if (deleteCards.isEmpty()) return 0
+
+        affectedDeckIds.add(keptCard.deckId)
+        deleteCards.forEach { affectedDeckIds.add(it.deckId) }
+
+        if (mergeMetadata) {
+            val combinedRepeat = (keptCard.repeatCount + deleteCards.sumOf { it.repeatCount.coerceAtLeast(1) })
+                .coerceAtLeast(1)
+            val mergedTags = mergeTagsJson(
+                listOf(keptCard.tags) + deleteCards.map { it.tags }
+            )
+            cardDao.updateCard(
+                keptCard.copy(
+                    repeatCount = combinedRepeat,
+                    tags = mergedTags,
+                    lastSyncTimestamp = System.currentTimeMillis()
+                )
+            )
+
+            val metaDao = appDb.cardUserMetadataDao()
+            val keptMeta = metaDao.getMetadataForCard(keepCardId)
+            val allMeta = listOfNotNull(keptMeta) + deleteCards.mapNotNull { metaDao.getMetadataForCard(it.id) }
+            if (allMeta.isNotEmpty()) {
+                val mergedStarred = allMeta.any { it.isStarred }
+                val mergedRating = allMeta.maxOf { it.rating }
+                metaDao.upsertMetadata(
+                    (keptMeta ?: CardUserMetadataEntity(cardId = keepCardId)).copy(
+                        isStarred = mergedStarred,
+                        rating = mergedRating
+                    )
+                )
+            }
+
+            val stateDao = appDb.cardStateDao()
+            val keptState = stateDao.getCardState(keepCardId)
+            if (keptState == null || (keptState.state == 0 && keptState.reviewCount == 0)) {
+                val bestState = deleteCards.mapNotNull { stateDao.getCardState(it.id) }
+                    .maxByOrNull { it.reviewCount }
+                if (bestState != null && (bestState.state > 0 || bestState.reviewCount > 0)) {
+                    stateDao.upsertState(bestState.copy(cardId = keepCardId))
+                }
+            }
+        }
+
+        var deletedCount = 0
+        deleteCards.forEach { dup ->
+            cardDao.deleteCard(dup.id)
+            deletedCount++
+        }
+        return deletedCount
     }
 
     suspend fun deleteDuplicateCards(
@@ -169,23 +189,50 @@ object CrossDeckDuplicateManager {
                 val card = cardDao.getCardById(id) ?: continue
                 affectedDeckIds.add(card.deckId)
                 cardDao.deleteCard(id)
-                appDb.cardUserMetadataDao().deleteMetadata(id)
                 deletedCount++
             }
-            recalculateDeckCounts(appDb, affectedDeckIds)
+            if (affectedDeckIds.isNotEmpty()) {
+                recalculateDeckCounts(appDb, affectedDeckIds)
+            }
         }
         deletedCount
     }
 
     suspend fun mergeAllDuplicateGroups(
         appDb: AppDatabase,
-        groups: List<DuplicateGroup>
+        groups: List<DuplicateGroup>,
+        onProgress: (suspend (processed: Int, total: Int) -> Unit)? = null
     ): Int = withContext(Dispatchers.IO) {
+        if (groups.isEmpty()) return@withContext 0
         var totalRemoved = 0
-        for (group in groups) {
-            val keepId = group.suggestedKeepCardId
-            val deleteIds = group.cards.map { it.card.id }.filter { it != keepId }
-            totalRemoved += mergeDuplicateGroup(appDb, keepId, deleteIds, mergeMetadata = true)
+        var processed = 0
+        val affectedDeckIds = mutableSetOf<Long>()
+        val chunkSize = 50
+
+        for (chunk in groups.chunked(chunkSize)) {
+            appDb.withTransaction {
+                for (group in chunk) {
+                    val keepId = group.suggestedKeepCardId
+                    val deleteIds = group.cards.map { it.card.id }.filter { it != keepId }.distinct()
+                    if (deleteIds.isNotEmpty()) {
+                        totalRemoved += mergeGroupInTransaction(
+                            appDb = appDb,
+                            keepCardId = keepId,
+                            idsToDelete = deleteIds,
+                            mergeMetadata = true,
+                            affectedDeckIds = affectedDeckIds
+                        )
+                    }
+                    processed++
+                }
+            }
+            onProgress?.invoke(processed, groups.size)
+        }
+
+        if (affectedDeckIds.isNotEmpty()) {
+            appDb.withTransaction {
+                recalculateDeckCounts(appDb, affectedDeckIds)
+            }
         }
         totalRemoved
     }

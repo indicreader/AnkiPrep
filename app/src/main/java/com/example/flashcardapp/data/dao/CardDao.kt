@@ -88,4 +88,24 @@ interface CardDao {
 
     @Query("SELECT COUNT(*) FROM cards WHERE (frontImage = :imagePath OR backImage = :imagePath OR explanationImage = :imagePath OR optionImagesJson LIKE '%' || :imagePath || '%') AND id != :excludeCardId")
     suspend fun countImageReferences(imagePath: String, excludeCardId: Long): Int
+
+    @Query("SELECT * FROM cards WHERE front LIKE '%' || :query || '%' OR back LIKE '%' || :query || '%' ORDER BY repeat_count DESC, id ASC LIMIT 50")
+    suspend fun searchCards(query: String): List<CardEntity>
+
+    @Query("""
+        SELECT c.* FROM cards c
+        WHERE EXISTS (
+            SELECT 1 FROM card_attempts a
+            WHERE a.cardId = c.id
+              AND a.id = (
+                  SELECT a2.id FROM card_attempts a2
+                  WHERE a2.cardId = c.id
+                  ORDER BY a2.timestamp DESC, a2.id DESC
+                  LIMIT 1
+              )
+              AND a.isCorrect = 0
+        )
+        ORDER BY c.repeat_count DESC, c.id ASC
+    """)
+    suspend fun getMistakeCardsOnce(): List<CardEntity>
 }

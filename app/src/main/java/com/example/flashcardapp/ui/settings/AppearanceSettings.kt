@@ -44,12 +44,6 @@ fun AppearanceCategoryScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SettingSubheadingCard(
-            subCategory = SettingsSubCategory.THEME_SELECTION,
-            badgeText = themePreset.replace("_", " ").capitalize(),
-            onClick = { onNavigateToSubCategory(SettingsSubCategory.THEME_SELECTION) }
-        )
-
-        SettingSubheadingCard(
             subCategory = SettingsSubCategory.THEME_STUDIO,
             badgeText = com.example.flashcardapp.ui.theme.ExamThemeManager.currentTokens.displayName.split(" ").first(),
             onClick = { onNavigateToSubCategory(SettingsSubCategory.THEME_STUDIO) }
@@ -65,6 +59,17 @@ fun AppearanceCategoryScreen(
             subCategory = SettingsSubCategory.TYPOGRAPHY_FONTS,
             badgeText = fontFamilyType,
             onClick = { onNavigateToSubCategory(SettingsSubCategory.TYPOGRAPHY_FONTS) }
+        )
+
+        val context = LocalContext.current
+        val showHomeNextSessionCard = remember {
+            SettingsRepository.getInstance(context).showHomeNextSessionCard
+        }
+
+        SettingSubheadingCard(
+            subCategory = SettingsSubCategory.HOME_SCREEN,
+            badgeText = if (showHomeNextSessionCard) "Next Card On" else "Minimal",
+            onClick = { onNavigateToSubCategory(SettingsSubCategory.HOME_SCREEN) }
         )
     }
 }
@@ -372,7 +377,86 @@ fun AppearanceSubCategoryScreen(
             }
         }
 
+        SettingsSubCategory.HOME_SCREEN -> {
+            HomeScreenSettings()
+        }
+
         else -> {}
+    }
+}
+
+@Composable
+fun HomeScreenSettings() {
+    val context = LocalContext.current
+    val repository = remember { SettingsRepository.getInstance(context) }
+    var showNextSessionCard by remember { mutableStateOf(repository.showHomeNextSessionCard) }
+    var showDailyGoal by remember { mutableStateOf(repository.showHomeDailyGoal) }
+    var dailyGoal by remember { mutableIntStateOf(repository.dailyQuestionGoal) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SettingToggleItem(
+                    title = "Show Next Session Card",
+                    description = "Display the quick-resume Next Session card on the Home tab",
+                    checked = showNextSessionCard,
+                    onCheckedChange = {
+                        showNextSessionCard = it
+                        repository.showHomeNextSessionCard = it
+                    },
+                    icon = Icons.Outlined.Home
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                SettingToggleItem(
+                    title = "Show Daily Goal & Due Queue",
+                    description = "Display today's question target progress and FSRS due count on Home",
+                    checked = showDailyGoal,
+                    onCheckedChange = {
+                        showDailyGoal = it
+                        repository.showHomeDailyGoal = it
+                    },
+                    icon = Icons.Outlined.TrackChanges
+                )
+
+                if (showDailyGoal) {
+                    Text(
+                        text = "Daily Question Target",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(25, 50, 100, 200).forEach { target ->
+                            FilterChip(
+                                selected = dailyGoal == target,
+                                onClick = {
+                                    dailyGoal = target
+                                    repository.dailyQuestionGoal = target
+                                },
+                                label = { Text("$target") }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
